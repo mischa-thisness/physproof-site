@@ -1,3 +1,9 @@
+<!-- sovereign-studio:hero:start -->
+<p align="center">
+  <img src="docs/assets/hero-banner.png" alt="PhysProof Monograph — SWISS ARCHITECTURAL EXHIBITION" width="100%" />
+</p>
+<!-- sovereign-studio:hero:end -->
+
 # PhysProof Monograph & Exhibition (`physproof-site` v2.0.0)
 
 [![Release](https://img.shields.io/github/v/release/mischa-thisness/physproof-site?style=flat-square)](https://github.com/mischa-thisness/physproof-site/releases)
@@ -13,6 +19,16 @@ A **Swiss Architectural Monograph**, static research exhibition, and **AI-native
 [Highlights](#highlights) · [AI Agent & MCP](#ai-agent--mcp-integration) · [Architecture](#architecture--exhibition-surfaces) · [Repository Layout](#repository-layout) · [Quick Start](#quick-start) · [Configuration](#configuration--data-pipelines) · [Security Model](#security-model) · [Documentation](#documentation)
 
 Licensed under the [MIT License](LICENSE). Sibling pure Lean 4 library: **[mischa-thisness/PhysProof](https://github.com/mischa-thisness/PhysProof)**.
+
+---
+
+<!-- sovereign-studio:showcase:start -->
+## Visual Showcase
+
+<p align="center">
+  <img src="docs/assets/showcase-desktop.png" alt="PhysProof Monograph Visual Showcase" width="100%" />
+</p>
+<!-- sovereign-studio:showcase:end -->
 
 ---
 
@@ -135,6 +151,16 @@ See [mcp/README.md](mcp/README.md) for full schemas, Bearer auth, and self-test 
 | `/atlas` | 2D Polar Proof Atlas (`42,334` nodes, `177,746` edges) | `public/vendor/atlas.js` + `/api/atlas/*` + `static-api-shim.js` |
 | `/argon` | 3D Argon WebGL2 + WebAssembly Verification Cosmos | `public/vendor/argon.js` + `/api/state` + `static-api-shim.js` |
 | `/llms.txt`, `/sitemap.xml` | Web AI Agent Discovery & Search Indexing | `public/llms.txt`, `src/pages/sitemap.xml.ts` |
+
+---
+
+<!-- sovereign-studio:arch:start -->
+## Architecture & Signal Flow
+
+<p align="center">
+  <img src="docs/assets/architecture.png" alt="PhysProof Monograph Architecture & Signal Flow" width="100%" />
+</p>
+<!-- sovereign-studio:arch:end -->
 
 ---
 
