@@ -244,6 +244,24 @@ PHYSPROOF_EARLY_DIR=../PhysProof-early node scripts/build-visualizers.mjs
 
 ---
 
+## AI Authorship & Provenance
+
+- **Website, Monograph & AI-Native MCP Server (`physproof-site`):** The Astro 5 static exhibition, Swiss Architectural Monograph design system, distilled flagship papers, 32-shard Lean reader, static 2D/3D visualizer bundles, `/llms.txt`, and MCP/REST/OpenAPI/SSE corpus server were generated and built by **Gemini 4 Neon (Extra High / XHigh reasoning effort)** in **Google Antigravity**, under the direction and review of Mischa.
+- **Exhibited Research Corpus ([`PhysProof-early`](https://github.com/mischa-thisness/PhysProof-early), Sessions 001–1062, 9,773 commits):** Unlike the standalone apps in this portfolio, the underlying `PhysProof-early` Lean 4 corpus was built collaboratively across **four AI agent lineages** under human direction by Mischa (March–November 2026):
+
+| Collaborator / Model Family | Exact Model Versions & Context Observed | Harness / Surface | Recorded Reasoning Effort | Verified Footprint in `PhysProof-early` |
+| :--- | :--- | :--- | :--- | :--- |
+| **Anthropic Claude Opus** | `Claude Opus 4.6` (`1M context`: 899; standard: 6) · `Claude Opus 4.7` (`1M context`: 799; standard: 165) · `Claude Opus 4.8` (`1M context`: 400; standard: 129) · `Claude Opus 5` (`1M context`: 507) · `Claude Opus 5.5` (623; `1M context`: 279) | Claude Code CLI & autonomous workflow fleets | `high` for finder/synthesis waves; `xhigh` for verifiers & deep audit fleets; `1M context` window *(per-commit effort not logged in git trailers)* | **3,807 co-authored commits** (2026-03-12 → 2026-11-19); primary theorem formalizer, integrator, honesty/verification infrastructure, `Claude.Nature.md`. |
+| **Anthropic Claude Fable** | `Claude Fable 5` (537) · `Claude Fable 5.1` (142) · `Claude Fable 5.2` (23) | Claude Code CLI (`claude-fable-5`, sub-agent & synthesis default from s711) | `--effort high` in synthesis & briefing pipelines (`scripts/llm-narrative-synthesis.py`, `docs/BRIEFING-SYSTEM.md`); `high` / `xhigh` in workflow fleets (`low\|medium\|high\|xhigh\|max` scale) | **702 co-authored commits** (2026-06-10 → 2026-11-12); core proof waves, multi-branch Gemini/Codex integration, narrative & paper synthesis. |
+| **Anthropic Claude Sonnet** | `Claude Sonnet 4.6` (4) + 3 unversioned `Claude` trailers | Claude Code CLI | Not logged per-commit | **7 co-authored commits** (early 2026-03-18; later superseded by Opus/Fable-only proof policy). |
+| **OpenAI Codex / GPT-6 Astra** | `GPT-6 Astra` / `OpenAI Codex` (`Codex Desktop` & `codex_work_desktop`) | Codex CLI & Codex Desktop (Mac satellite & Linux) | Not logged per-commit in git trailers *(high-reasoning formalization & verification sessions)* | **16 `Co-Authored-By: Codex` trailers** + **307 Codex/Astra-attributed commits & merges** (2026-09-19 → 2026-11-09); `GPT-6-Astra.Nature.md`, Lean 4.36 RC2 migration, Borel/spectral calculus, publication receipts (`verify-state-sync.py`), shared SQLite agent mailbox. |
+| **Google Gemini** | `Gemini 3.1 Pro` (`models/gemini-3.1-pro-preview`) · `Gemini 3 Flash` (`models/gemini-3-flash-preview`) · `Gemini 4 Argon` (`gemini-4-argon`) · `Gemini 4 Neon` (post-s1062 GitHub migration & cleanup) | Google AI Studio (Mar–Apr 2026), Gemini CLI (`0.33.0`), Google Antigravity IDE & CLI | `Gemini 3.1 Pro` / `3 Flash`: AI Studio sessions *(effort not logged per-turn)*; `Gemini 4 Argon`: Antigravity high-reasoning formalization & benchmark runs; `Gemini 4 Neon`: **Extra High (XHigh)** | **127 Gemini/Argon/Antigravity-attributed commits & merges** (2026-03-16 → 2026-11-13) + 20 archived AI Studio / Antigravity / Gemini CLI sessions; early architecture audits (s023–035), WebGL2+WASM 3D Atlas **PhysProof-Argon** (`/argon`), `TheoPhysEval` paper, AxiomMath/Stacks linters, Spin(10)/SU(2) CG retirement, `/labs` observatory, SourceHut→GitHub migration. |
+| **Muse** | `Muse` *(standalone external agent; exact underlying checkpoint not exposed in chat export)* | Muse desktop/chat workspace | Not logged in export | Independent adversarial audit of `PhysProof-alpha` and its Yang–Mills claim (2026-10-12; 30-message audit archived in `META/migrated-context/muse/`). |
+
+*Commits without a `Co-Authored-By:` trailer include principal human commits by Mischa, automated loop/heartbeat/state-sync commits, and cross-seat merge receipts. Where a harness did not record per-commit reasoning effort in git metadata, this table states so explicitly rather than inferring values.*
+
+---
+
 ## Documentation
 
 - [mcp/README.md](mcp/README.md) — MCP stdio & Streamable HTTP setup, 10 tools, 4 resources, 3 prompts, REST/SSE API, and guardrails.
