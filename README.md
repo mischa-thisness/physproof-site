@@ -1,10 +1,12 @@
 # PhysProof Monograph & Exhibition (`physproof-site` v2.0.0)
 
-[![Live Site](https://img.shields.io/badge/Live-physproof.thisness.us-C83E2B?style=flat-square)](https://physproof.thisness.us)
+[![Release](https://img.shields.io/github/v/release/mischa-thisness/physproof-site?style=flat-square)](https://github.com/mischa-thisness/physproof-site/releases)
+[![CI](https://github.com/mischa-thisness/physproof-site/actions/workflows/ci.yml/badge.svg)](https://github.com/mischa-thisness/physproof-site/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
-[![Stack](https://img.shields.io/badge/Stack-Astro%205%20%7C%20Tailwind%20v4%20%7C%20MDX%20%7C%20KaTeX-222222?style=flat-square)](#quick-start)
+[![Platforms](https://img.shields.io/badge/Platforms-Web%20Static%20%7C%20Astro%205%20%7C%20Node%2020%2B%20%7C%20Python%203.9%2B-222222?style=flat-square)](#quick-start)
 [![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP%20%26%20Stdio-6E56CF?style=flat-square)](#ai-agent--mcp-integration)
-[![Zero Runtime DB](https://img.shields.io/badge/CDN-100%25%20Static%20Zero%20DB-16A34A?style=flat-square)](#architecture--exhibition-surfaces)
+[![$0 Static CDN](https://img.shields.io/badge/Hosting-%240%20Static%20CDN-16A34A?style=flat-square)](#architecture--exhibition-surfaces)
+[![Live Site](https://img.shields.io/badge/Live-physproof.thisness.us-C83E2B?style=flat-square)](https://physproof.thisness.us)
 
 A **Swiss Architectural Monograph**, static research exhibition, and **AI-native MCP / REST / OpenAPI / SSE control plane** for the archived `PhysProof-early` Lean 4 corpus (`1,062` formal-verification sessions, `1,367` Lean 4 modules, `79,627` scanned declarations at `99.22%` purity, `650` closed targets, `376` empirical benchmarks, a `42,334`-node 2D Proof Atlas, and the 3D Argon WebGL2 cosmos) — live at **[https://physproof.thisness.us](https://physproof.thisness.us)**.
 
@@ -83,6 +85,14 @@ python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antig
 
 - **4 Live Resources (`resources/read`):** `physproof-site://status`, `physproof-site://ledger`, `physproof-site://papers`, `physproof-site://journal`.
 - **3 Built-In Prompts (`prompts/get`):** `draft-flagship-paper`, `audit-monograph-honesty`, `explore-lean-corpus`.
+
+### What Your AI Agent Can Do (Example Prompts)
+
+- **Verify Honest-Count claims against static Lean 4 shards (Read):** *"Cross-check our Yang–Mills flagship paper's line citations against `PhysProof.Targets.YangMillsMassGap` and verify the exact epistemic breakdown in the Honest Ledger."* → calls `site_read_content`, `site_read_lean_module`, and `site_ledger(section="epistemic")`.
+- **Search across 1,367 Lean modules & 987 session logs (Read):** *"Find every session log and Lean declaration mentioning Strong Subadditivity or proof indigestion across the archive."* → calls `site_search_corpus`.
+- **Author or revise a Flagship Paper with schema preview (Write + Guardrail):** *"Draft an updated MDX paper with KaTeX equations and Honest Debt Manifest, preview it with `dry_run: true`, then write it once Zod frontmatter and math balance pass."* → calls `site_write_paper(dry_run=true)` → `site_write_paper(dry_run=false)` (strict slug & content-directory sandbox prevents escaping `src/content/papers/`).
+- **Publish an Era Journal chapter (Write):** *"Add a new Era Journal dispatch summarizing sessions 1050–1062 and link the corresponding Lean source anchors."* → calls `site_write_journal_chapter`.
+- **Audit every link, KaTeX block & shard, then build `dist/` (Read + Write):** *"Validate all 18 MDX files, internal links, line bounds, and 32 Lean JSON chunks, then run a clean production `npm run build`."* → calls `site_validate_content` followed by `site_build`.
 
 ### Local REST API v1, OpenAPI 3.1 & Real-Time SSE
 
@@ -237,8 +247,9 @@ PHYSPROOF_EARLY_DIR=../PhysProof-early node scripts/build-visualizers.mjs
 ## Documentation
 
 - [mcp/README.md](mcp/README.md) — MCP stdio & Streamable HTTP setup, 10 tools, 4 resources, 3 prompts, REST/SSE API, and guardrails.
-- [skills/physproof-site/SKILL.md](skills/physproof-site/SKILL.md) — Drop-in portable AI agent skill.
 - [llms.txt](llms.txt) & [public/llms.txt](public/llms.txt) — Machine-readable discovery indices for coding agents and web LLMs.
 - [AGENTS.md](AGENTS.md) — Concise workspace reference for autonomous coding agents.
+- [skills/physproof-site/SKILL.md](skills/physproof-site/SKILL.md) — Drop-in portable AI agent skill.
 - [SECURITY.md](SECURITY.md) — Security policy, trust boundaries, and vulnerability reporting.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Honest-Count editorial standards and contribution checklist.
+- [LICENSE](LICENSE) — MIT License.
