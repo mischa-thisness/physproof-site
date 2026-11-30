@@ -1,0 +1,25 @@
+---
+import MonographLayout from '../layouts/MonographLayout.astro';
+---
+
+<MonographLayout title="404 — PhysProof Monograph" activeNav="home">
+  <section class="swiss-wrap py-24 max-w-2xl space-y-6">
+    <div class="swiss-kicker text-[var(--accent)]">ERROR 404 · UNMAPPED COORDINATE</div>
+    <h1 class="font-serif-editorial text-4xl md:text-5xl font-semibold m-0">
+      This route is not in the monograph.
+    </h1>
+    <p class="text-[var(--ink-2)] leading-relaxed m-0">
+      If you followed an older v1 PhysProof link, the exhibition has been reorganized into four primary surfaces plus
+      the unified 2D/3D observatories.
+    </p>
+    <div class="flex flex-wrap gap-3 pt-2 font-mono-coord text-xs">
+      <a href="/" class="px-4 py-2 bg-[var(--ink)] text-[var(--ground)] no-underline">Home / Ledger</a>
+      <a href="/papers" class="px-4 py-2 border border-[var(--rule-strong)] text-[var(--ink)] no-underline">Flagship Papers</a>
+      <a href="/papers/archive" class="px-4 py-2 border border-[var(--rule-strong)] text-[var(--ink)] no-underline">Legacy 30 Papers</a>
+      <a href="/journal" class="px-4 py-2 border border-[var(--rule-strong)] text-[var(--ink)] no-underline">Era Journal</a>
+      <a href="/explore" class="px-4 py-2 border border-[var(--rule-strong)] text-[var(--ink)] no-underline">Explore Modules</a>
+      <a href="/atlas" class="px-4 py-2 border border-[var(--rule-strong)] text-[var(--ink)] no-underline">2D Atlas</a>
+      <a href="/argon" class="px-4 py-2 border border-[var(--rule-strong)] text-[var(--ink)] no-underline">3D Argon</a>
+    </div>
+  </section>
+</MonographLayout>

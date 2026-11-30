@@ -1,0 +1,34 @@
+---
+order: 8
+numeral: "VIII"
+title: "Building In-House"
+sessions: "701–800"
+sessionStart: 701
+sessionEnd: 800
+epigraph: "A Dirac spectral mass at 1/3 defeated our dyadic left-endpoint sampling—and forced a cleaner Borel calculus."
+summary: "Public scientific dialogue compiled into Lean 4 (Sanderson, Tao, Kean et al.) culminating at Session 800 when Lean's kernel refuted dyadic Borel sampling."
+keyMilestone: "Session 800 · Kernel-Refuted Dyadic Borel Sampling (Dirac Mass at 1/3)"
+anchorFile: "PhysProof/Analysis/UnboundedOperator/PVMIntegration.lean"
+---
+
+## Compiling Contemporary Science into Register-Sorted Lean
+
+During July 2026, *PhysProof-early* turned its audit machinery outward—taking major public lectures and peer-reviewed papers and compiling their claims directly into Lean 4 verdicts decided by `decide`:
+
+- **Session 735** — Grant Sanderson’s (3Blue1Brown) *Compression is Intelligence* series compiled into 17 register-sorted claims in `CompressionIntelligence.lean`.
+- **Session 738** — Terence Tao’s ICM 2026 lecture (*Mathematics in the age of AI*) formalized as a flow-network series-capacity algebra in *Proof Indigestion, Compiled*.
+- **Session 763** — Kean et al.’s PNAS 2026 paper (*“Evidence from formal logical reasoning reveals that the language of thought is not natural language”*) formalized in *The Executable Alphabet, Compiled*, exposing an undeclared alphabet parameter inside AWARENESS condition A1.
+
+## Session 800: The Countermodel That Got Simpler Under the Kernel
+
+The crowning moment of Era VIII was not a positive theorem, but a **clean, sorry-free refutation of our own earlier target**.
+
+For weeks, an intermediate lemma—`weighted_stepFun_L2_convergence`—had stood as the intended bridge for integrating bounded measurable functions against a projection-valued measure (PVM) using fixed dyadic left-endpoint samples. An August 2026 audit suspected the lemma was false as stated.
+
+At **Session 800**, the refutation compiled completely pure-kernel (`assert_no_sorry` + `assert_pure_kernel`) as [`PhysProof.ProjectionValuedMeasure.weighted_stepFun_L2_convergence_refuted`](/explore?module=PhysProof/Analysis/UnboundedOperator/PVMIntegration.lean&line=2150):
+
+- Place a Dirac spectral mass at $x = \tfrac{1}{3}$ (which is never a dyadic rational $k / 2^n$).
+- Choose a bounded Borel indicator that equals $1$ at $\tfrac{1}{3}$ and $0$ at every dyadic left endpoint.
+- Every dyadic step approximation integrates to $0$, while the true Borel integral equals $1$.
+
+Instead of trying to force a false convergence theorem through Mathlib, the project retired the dead end, logged it permanently in the Honest Ledger, and built genuine in-house Borel PVM integration from scratch—unlocking Session 914’s unconditional Stone correspondence.

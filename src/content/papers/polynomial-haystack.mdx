@@ -1,0 +1,63 @@
+---
+order: 5
+number: "05"
+title: "The Polynomial Haystack, Compiled"
+subtitle: "P versus NP Over Mathlib Turing Machines, Physical Search Budgets & the 48,200-Instance SAT Audit"
+abstract: "Formalizes P and NP over Mathlib's stack Turing machines (Turing.TM2ComputableInPolyTime), proves P ⊆ NP, the exact 2^k haystack and first-moment 3-SAT bound Pr[sat] ≤ 2^n(7/8)^m, computes cosmic physical search crossovers (n ≥ 399 exceeds Lloyd's 10^120 ops), and audits 48,200 random 3-SAT instances alongside arXiv:2606.03194."
+sessions: "902–920 (V1.2)"
+legacySlug: "p-vs-np"
+epistemicVerdict: "pure"
+verdictLabel: "0 axioms · 24 claims decided"
+anchorModules:
+  - module: "PhysProof.Foundations.Complexity.PolyTime"
+    file: "PhysProof/Foundations/Complexity/PolyTime.lean"
+    note: "Defines DecisionProblem, InP, InNP, PNeNP on Mathlib TM2 and proves p_subset_np"
+  - module: "PhysProof.Foundations.Complexity.BoundedVerificationAsymmetry"
+    file: "PhysProof/Foundations/Complexity/BoundedVerificationAsymmetry.lean"
+    note: "Exact 2^k certificate haystack and agree_below_not_determine_growth"
+  - module: "PhysProof.Foundations.Metatheory.PvsNPCompiled"
+    file: "PhysProof/Foundations/Metatheory/PvsNPCompiled.lean"
+    note: "24-claim audit (pvsnp_claims_audit) and 3 permanent open-frontier sorrys"
+  - module: "PhysProof.Validation.SATHardnessTest"
+    file: "PhysProof/Validation/SATHardnessTest.lean"
+    note: "241 cells / 48,200 random 3-SAT instances; 3 predictions held, 1 refuted"
+debtSummary:
+  anchors: 6
+  closure: 33
+  axioms: 0
+  sorrys: 3
+tags: ["Complexity", "P vs NP", "Random 3-SAT", "Physical Search"]
+---
+
+## 1. From Unbounded Asymmetry to the Polynomial Budget
+
+Session 902 established the **unbounded** verification asymmetry as pure-kernel theorems: checking a step-bounded witness certificate is computable, searching for an arbitrary witness without a step bound is undecidable, and program equivalence is undecidable by Rice’s theorem.
+
+The Clay **$\mathbf{P}$ versus $\mathbf{NP}$** problem places *both* verification and search on a polynomial time budget. Inside [`PhysProof/Foundations/Complexity/PolyTime.lean`](/explore?module=PhysProof/Foundations/Complexity/PolyTime.lean), *PhysProof-early* defines `InP` and `InNP` directly over Mathlib’s concrete stack Turing machine class `Turing.TM2ComputableInPolyTime` (Arora–Barak Definition 2.1) and proves `p_subset_np` ($\mathbf{P} \subseteq \mathbf{NP}$) with **zero project axioms**.
+
+A 24-claim register (`PvsNPCompiled.lean`, audited by `decide`) sorts the full landscape into seven dispositions: **11 proven · 5 cited · 1 measured · 2 self-measured · 2 open · 1 gap · 2 out of scope**, preserving three explicit permanent frontier sorrys (`p_ne_np_open`, `physical_np_hardness_open`, `three_sat_threshold_constant_open`).
+
+## 2. Exact Counting, Random 3-SAT & Physical Search Crossovers
+
+Beyond `PolyTime.lean`, the paper proves three quantitative theorems pure-kernel:
+
+1. **Finite Data Cannot Fix Asymptotics (`BoundedVerificationAsymmetry.lean`)** — A $k$-bit haystack contains exactly $2^k$ certificates (`certificate_space_card`), making finite search decidable while `agree_below_not_determine_growth` proves no finite benchmark can determine worst-case asymptotic separation.
+2. **First-Moment 3-SAT Bound (`RandomSAT.lean`)** — Proves the exact counting inequality
+   $$\Pr[\mathrm{sat}] \;\le\; 2^n \left(\frac{7}{8}\right)^m$$
+   (`satProb_le`), vanishing as $n \to \infty$ whenever the clause ratio exceeds $\frac{\log 2}{\log(8/7)} \in (5.19, 5.20)$ (`first_moment_constant_bracket`).
+3. **Physical Search Budgets (`PhysicalSearchBudget.lean`)** — Exact integer-arithmetic crossovers against Lloyd’s cosmic computation limits:
+
+| Search Model | Unknowns Threshold | Physical Ceiling Exceeded |
+| --- | --- | --- |
+| Classical exhaustive search ($2^n$) | **$n \ge 228$** | 1-kg ultimate laptop lifetime output (`brute_force_exceeds_laptop_lifetime`) |
+| Classical exhaustive search ($2^n$) | **$n \ge 399$** | Lloyd’s $10^{120}$ cosmic operations (`brute_force_exceeds_universe`) |
+| Grover-speed quantum search ($2^{n/2}$) | **$n \ge 798$** | Lloyd’s $10^{120}$ cosmic operations (`sqrt_search_exceeds_universe`) |
+
+## 3. Pre-Registered Empirical Refutation & the `arXiv:2606.03194` Forensic Case
+
+In [`SATHardnessTest.lean`](/explore?module=PhysProof/Validation/SATHardnessTest.lean), `scripts/sat-hardness.py` (`seed 20260910`) ran **48,200 random 3-SAT instances** across **241 cells** with four pre-registered predictions: **three held, and one** (predicting search $\ge 100\times$ verification in solver decisions) **was refuted and reported honestly as refuted**.
+
+<div class="sidenote-box">
+  <strong>Specimen of Uncertified Specs · arXiv:2606.03194</strong>
+  Turning the Honest-Count instrument on the June 2026 preprint claiming a “Lean 4 machine-verified proof of P = NP” revealed that its own axiom inventory declared six literature results—including Cook’s and Karp’s theorems—as unchecked <code>axiom</code>s while omitting its definitions of the complexity classes. A green compiler proves nothing when the specification and axioms are hidden.
+</div>

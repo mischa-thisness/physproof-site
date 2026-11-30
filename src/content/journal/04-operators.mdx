@@ -1,0 +1,33 @@
+---
+order: 4
+numeral: "IV"
+title: "Unbounded Operators"
+sessions: "301–400"
+sessionStart: 301
+sessionEnd: 400
+epigraph: "Textbook quantum mechanics writes Hψ without asking which dense domain ψ belongs to; Lean 4 asks on line one."
+summary: "Heavy functional-analysis buildout: Fock space migration, fermion ladders, systematic axiom retirement, and unbounded self-adjoint operator infrastructure."
+keyMilestone: "Sessions 328–333 · FockSpace migration, Fermion ladder & 5 axioms retired"
+anchorFile: "PhysProof/Physics/QFT/FreeField/ScalarField.lean"
+---
+
+## Entering the Infinite-Dimensional Trench
+
+Bounded matrices on finite-dimensional spaces are comfortable territory for interactive theorem provers. Actual quantum field theory and Schrödinger Hamiltonians are not: position, momentum, kinetic energy $-\frac{1}{2}\Delta$, and the Coulomb potential $-Z/|x|$ are **unbounded operators** defined only on dense subspaces of $L^2(\mathbb{R}^d)$.
+
+Era IV (late April to early May 2026) shifted the project’s center of gravity away from high-level philosophical wrappers and directly into functional analysis:
+
+- **Fock Space Migration (`s328–329`)**: Consolidated symmetric bosonic Fock space constructions and free scalar field interfaces (`PhysProof/Physics/QFT/FreeField/ScalarField.lean`).
+- **Fermion Ladder Rungs 1–2 (`s331`)**: Built antisymmetric creation/annihilation algebra on top of the same disciplined audit pipeline.
+- **Systematic Axiom Retirement (`s328–333`)**: Retired five standing project axioms by replacing postulated properties with genuine Mathlib-grounded proofs.
+- **Charter-Governed Build Queues (`s397`, `s400`)**: As the codebase crossed hundreds of modules, even the autonomous briefing machinery came under self-audit—Session 400 caught a contradiction between a status banner and its charter redirect rules and forced strict deterministic queue discipline.
+
+<div class="sidenote-box">
+  <strong>Why Unboundedness Matters</strong>
+  A symmetric operator $T \subseteq T^*$ is not yet self-adjoint ($T = T^*$). Without true self-adjointness, Stone’s theorem cannot generate a unique strongly continuous unitary evolution $U(t) = e^{-itH}$. Everything in Eras VI–IX depended on paying this analytic debt up front.
+</div>
+
+### Key Modules Forged in Era IV
+
+- [`PhysProof/Physics/QFT/FreeField/ScalarField.lean`](/explore?module=PhysProof/Physics/QFT/FreeField/ScalarField.lean&line=1599) — formal Wightman interface for the free scalar field with every remaining covariance/locality axiom transparently enumerated.
+- [`PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean`](/explore?module=PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean&line=4848) — the long-horizon target whose domain plumbing began here and closed unconditionally at Session 914.

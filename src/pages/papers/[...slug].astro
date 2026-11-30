@@ -1,0 +1,167 @@
+---
+import { getCollection, render } from 'astro:content';
+import MonographLayout from '../../layouts/MonographLayout.astro';
+import CitationBox from '../../components/CitationBox.tsx';
+
+export async function getStaticPaths() {
+  const papers = (await getCollection('papers')).sort((a, b) => a.data.order - b.data.order);
+  return papers.map((entry, idx) => ({
+    params: { slug: entry.id },
+    props: {
+      entry,
+      prev: idx > 0 ? papers[idx - 1] : null,
+      next: idx < papers.length - 1 ? papers[idx + 1] : null,
+    },
+  }));
+}
+
+const { entry, prev, next } = Astro.props;
+const { Content } = await render(entry);
+
+const verdictClass =
+  entry.data.epistemicVerdict === 'pure'
+    ? 'verdict-pure'
+    : entry.data.epistemicVerdict === 'axiom_backed'
+      ? 'verdict-axiom'
+      : entry.data.epistemicVerdict === 'open_sorry'
+        ? 'verdict-open'
+        : 'verdict-perm';
+---
+
+<MonographLayout
+  title={`${entry.data.title} — PhysProof Paper ${entry.data.number}`}
+  description={entry.data.abstract}
+  activeNav="papers"
+>
+  <article>
+    <!-- Monograph Title Plate -->
+    <header class="border-b border-[var(--rule)] bg-[var(--surface)]/50">
+      <div class="swiss-wrap py-12 md:py-16">
+        <div class="max-w-4xl space-y-5">
+          <div class="flex flex-wrap items-center gap-3 font-mono-coord text-xs text-[var(--ink-3)]">
+            <a href="/papers" class="text-[var(--ink-2)] hover:text-[var(--accent)] no-underline">← Flagship Papers</a>
+            <span>/</span>
+            <span>PAPER {entry.data.number}</span>
+            <span>/</span>
+            <span>SESSIONS {entry.data.sessions}</span>
+            <span class={`verdict-chip ${verdictClass}`}>{entry.data.verdictLabel}</span>
+          </div>
+
+          <h1 class="font-serif-editorial text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] m-0 text-[var(--ink)]">
+            {entry.data.title}
+          </h1>
+
+          <p class="font-serif-editorial text-xl md:text-2xl text-[var(--ink-2)] m-0 leading-snug">
+            {entry.data.subtitle}
+          </p>
+
+          <div class="border-l-2 border-[var(--rule-strong)] pl-4 py-1 text-sm text-[var(--ink-2)] leading-relaxed max-w-3xl">
+            <strong class="font-mono-coord text-[11px] uppercase tracking-wider text-[var(--ink)] block mb-1">Abstract</strong>
+            {entry.data.abstract}
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Two-Column Swiss Reading Grid: Longform Prose + Sticky Honest-Debt & Lean Anchor Rail -->
+    <div class="swiss-wrap py-12 grid grid-cols-1 lg:grid-cols-12 gap-12">
+      <div class="lg:col-span-8 monograph-prose">
+        <Content />
+      </div>
+
+      <aside class="lg:col-span-4 space-y-6">
+        <div class="lg:sticky lg:top-20 space-y-6">
+          <!-- Honest Closure Manifest -->
+          <div class="border border-[var(--rule)] bg-[var(--surface-elevated)] p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-[var(--rule)] pb-2.5">
+              <span class="swiss-kicker">HONEST DEBT MANIFEST</span>
+              <span class="font-mono-coord text-[10px] text-[var(--ink-3)]">VERIFIED</span>
+            </div>
+            <div class="grid grid-cols-2 gap-3 font-mono-coord text-xs">
+              <div class="p-2.5 bg-[var(--surface)] border border-[var(--rule)]">
+                <div class="text-[10px] text-[var(--ink-3)]">ANCHORS</div>
+                <div class="text-lg font-bold text-[var(--ink)]">{entry.data.debtSummary.anchors}</div>
+              </div>
+              <div class="p-2.5 bg-[var(--surface)] border border-[var(--rule)]">
+                <div class="text-[10px] text-[var(--ink-3)]">CLOSURE MODS</div>
+                <div class="text-lg font-bold text-[var(--ink)]">{entry.data.debtSummary.closure}</div>
+              </div>
+              <div class="p-2.5 bg-[var(--surface)] border border-[var(--rule)]">
+                <div class="text-[10px] text-[var(--ink-3)]">AXIOMS IN CLOSURE</div>
+                <div class={`text-lg font-bold ${entry.data.debtSummary.axioms > 0 ? 'text-[var(--cobalt)]' : 'text-[var(--emerald)]'}`}>
+                  {entry.data.debtSummary.axioms}
+                </div>
+              </div>
+              <div class="p-2.5 bg-[var(--surface)] border border-[var(--rule)]">
+                <div class="text-[10px] text-[var(--ink-3)]">SORRYS IN CLOSURE</div>
+                <div class={`text-lg font-bold ${entry.data.debtSummary.sorrys > 0 ? 'text-[var(--amber)]' : 'text-[var(--emerald)]'}`}>
+                  {entry.data.debtSummary.sorrys}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Clickable Lean 4 Anchor Modules -->
+          <div class="border border-[var(--rule)] bg-[var(--surface-elevated)] p-5 space-y-3">
+            <div class="swiss-kicker">LIVE LEAN 4 ANCHORS</div>
+            <div class="divide-y divide-[var(--rule)]">
+              {entry.data.anchorModules.map((am) => (
+                <a
+                  href={`/explore?module=${encodeURIComponent(am.file)}${am.line ? `&line=${am.line}` : ''}`}
+                  class="block py-3 first:pt-1 last:pb-0 no-underline group"
+                >
+                  <div class="font-mono-coord text-xs font-semibold text-[var(--cobalt)] group-hover:text-[var(--accent)] break-all">
+                    {am.file}{am.line ? `:${am.line}` : ''} →
+                  </div>
+                  <p class="text-xs text-[var(--ink-2)] m-0 mt-1 leading-relaxed">{am.note}</p>
+                </a>
+              ))}
+            </div>
+          </div>
+
+          <!-- 1-Click BibTeX & Academic Citation -->
+          <CitationBox
+            client:visible
+            slug={entry.id}
+            number={entry.data.number}
+            title={entry.data.title}
+            subtitle={entry.data.subtitle}
+            sessions={entry.data.sessions}
+          />
+
+          <!-- Legacy Archive Cross-Reference -->
+          <div class="border border-[var(--rule)] bg-[var(--surface)]/60 p-4 font-mono-coord text-[11px] text-[var(--ink-2)] space-y-1.5">
+            <div>LEGACY CORPUS DIR: <strong class="text-[var(--ink)]">Papers/{entry.data.legacySlug}/</strong></div>
+            <a href="/papers/archive" class="text-[var(--cobalt)] hover:text-[var(--accent)] no-underline block">
+              View all 30 archived manuscripts →
+            </a>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Prev / Next Paper -->
+    <nav class="border-t border-[var(--rule)]">
+      <div class="swiss-wrap py-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {prev ? (
+          <a
+            href={`/papers/${prev.id}`}
+            class="p-5 border border-[var(--rule)] bg-[var(--surface-elevated)] hover:border-[var(--rule-strong)] no-underline text-inherit block"
+          >
+            <div class="font-mono-coord text-[11px] text-[var(--ink-3)]">← PAPER {prev.data.number}</div>
+            <div class="font-serif-editorial text-xl font-semibold text-[var(--ink)] mt-1">{prev.data.title}</div>
+          </a>
+        ) : <div />}
+        {next ? (
+          <a
+            href={`/papers/${next.id}`}
+            class="p-5 border border-[var(--rule)] bg-[var(--surface-elevated)] hover:border-[var(--rule-strong)] no-underline text-inherit block sm:text-right"
+          >
+            <div class="font-mono-coord text-[11px] text-[var(--ink-3)]">PAPER {next.data.number} →</div>
+            <div class="font-serif-editorial text-xl font-semibold text-[var(--ink)] mt-1">{next.data.title}</div>
+          </a>
+        ) : <div />}
+      </div>
+    </nav>
+  </article>
+</MonographLayout>

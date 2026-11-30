@@ -1,0 +1,62 @@
+# PhysProof Monograph & Exhibition (`physproof-site` v2.0.0)
+
+> Swiss Architectural Monograph & static exhibition of the archived `PhysProof-early` Lean 4 corpus (Sessions 001–1,062: 1,367 Lean 4 modules, 79,627 scanned declarations at 99.22% purity, 650 closed targets, 376 empirical benchmarks, 42,334-node 2D Proof Atlas, and 3D Argon WebGL2 cosmos), paired with a zero-dependency AI-native Read/Write MCP, REST API v1, OpenAPI 3.1, and SSE control plane.
+
+## Live Exhibition Surfaces (`https://physproof.thisness.us`)
+
+- **Monograph Home & Honest Ledger:** `https://physproof.thisness.us/`
+- **Flagship Papers (8 Distilled Monographs):** `https://physproof.thisness.us/papers/`
+  - `01` The Participatory Proof (AWARENESS A1–A4): `https://physproof.thisness.us/papers/participatory-proof`
+  - `02` Constructive Yang–Mills & the Mass Gap Frontier: `https://physproof.thisness.us/papers/yang-mills-frontier`
+  - `03` Proof Indigestion, Compiled (Honest Count): `https://physproof.thisness.us/papers/proof-indigestion`
+  - `04` The Extractable Fraction, Compiled (Tegmark IPAM 2026): `https://physproof.thisness.us/papers/extractable-fraction`
+  - `05` The Polynomial Haystack, Compiled (P vs NP): `https://physproof.thisness.us/papers/polynomial-haystack`
+  - `06` The Executable Alphabet, Compiled (Kean et al. PNAS 2026): `https://physproof.thisness.us/papers/executable-alphabet`
+  - `07` Validation as Proof (376 Empirical Benchmarks): `https://physproof.thisness.us/papers/validation-as-proof`
+  - `08` It from Bit & the In-Verse Elephant (Sheaf of Sorries): `https://physproof.thisness.us/papers/it-from-bit`
+- **Legacy Papers Archive (30 Manuscripts):** `https://physproof.thisness.us/papers/archive`
+- **Era Journal (Chapters I–X + 987-Session Chronicle):** `https://physproof.thisness.us/journal/`
+- **1,062-Session Static Playback Scrubber:** `https://physproof.thisness.us/live`
+- **Module & Theorem Explorer (1,367 Lean Files + Static Source Drawer):** `https://physproof.thisness.us/explore`
+- **2D Proof Atlas (42,334 Nodes · 177,746 Edges):** `https://physproof.thisness.us/atlas`
+- **3D Argon WebGL2 + WASM Cosmos:** `https://physproof.thisness.us/argon`
+- **Public Pure Lean 4 Library:** `https://github.com/mischa-thisness/PhysProof`
+- **Site Repository (MIT):** `https://github.com/mischa-thisness/physproof-site`
+
+## Machine-Readable Static Data Endpoints (CDN)
+
+- **Honest Ledger JSON:** `https://physproof.thisness.us/data/ledger.json`
+- **1,367-Module Index JSON:** `https://physproof.thisness.us/data/modules-index.json`
+- **Lean Path-to-Shard Map:** `https://physproof.thisness.us/data/lean-path-shards.json`
+- **32 Sharded Lean 4 Source Chunks:** `https://physproof.thisness.us/data/lean-chunks/chunk-00.json` .. `chunk-31.json`
+- **1,062-Session Timeline JSON:** `https://physproof.thisness.us/data/timeline-1062.json`
+- **30 Legacy Papers Archive JSON:** `https://physproof.thisness.us/data/papers-archive.json`
+- **Proof Atlas Manifest v2:** `https://physproof.thisness.us/api/atlas/manifest/v2`
+
+## Quick AI Agent Connection (Local Read & Write MCP)
+
+Clone `https://github.com/mischa-thisness/physproof-site` to query all 1,367 Lean modules locally, author/validate MDX papers and journal chapters, and run builds via MCP:
+
+- **Stdio MCP (zero-dependency Python 3.9+ stdlib):** `python3 mcp/physproof_site_mcp.py`
+- **Streamable HTTP MCP:** `python3 mcp/physproof_site_mcp.py --http --port 18436` -> `http://127.0.0.1:18436/mcp`
+- **Agent Discovery Manifest:** `http://127.0.0.1:18436/.well-known/agent.json`
+- **OpenAPI 3.1 Schema:** `http://127.0.0.1:18436/openapi.json`
+- **Live SSE Event Stream:** `http://127.0.0.1:18436/api/v1/events`
+
+## MCP Tools (10)
+
+- `site_status` (read-only): Site metadata, live URL, content counts, build status, and MCP status
+- `site_ledger` (read-only): Authoritative Honest Ledger metrics, epistemic breakdown, benchmarks, landmarks, and dead ends
+- `site_search_corpus` (read-only): Fast search across Lean modules/symbols, 987 session logs, papers, journal chapters, or full Lean source chunks
+- `site_read_lean_module` (read-only): Read full or line-sliced Lean 4 module source & import/audit metadata from `public/data/lean-chunks/*.json`
+- `site_list_content` (read-only): List all Flagship Papers, Era Journal chapters, Legacy Archive papers, and Astro routes
+- `site_read_content` (read-only): Read parsed YAML frontmatter, MDX body, headings, and Lean links of any paper or era chapter
+- `site_write_paper` (write): Create or update a Flagship MDX paper in `src/content/papers/` with Zod-matching validation, KaTeX check, path sandbox, and `dry_run` preview
+- `site_write_journal_chapter` (write): Create or update an Era Journal MDX chapter in `src/content/journal/` with schema validation and `dry_run` preview
+- `site_validate_content` (read-only): Audit all MDX schemas, internal & Lean anchor links, line bounds, KaTeX delimiter balance, and all 32+ JSON data shards
+- `site_build` (write/action): Execute `npm run build` (or `extract` / `visualizers` / `all`) with structured exit code and log output
+
+## MCP Resources (4) & Prompts (3)
+
+- **Resources:** `physproof-site://status`, `physproof-site://ledger`, `physproof-site://papers`, `physproof-site://journal`
+- **Prompts:** `draft-flagship-paper`, `audit-monograph-honesty`, `explore-lean-corpus`

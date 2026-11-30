@@ -1,0 +1,89 @@
+---
+order: 2
+number: "02"
+title: "Constructive Yang–Mills & the Mass Gap Frontier"
+subtitle: "The 10-Step Structural DAG, Unconditional Stone Correspondence, and the Four-Key Vault on the 3×3 Lattice"
+abstract: "PhysProof-early does not prove the Clay Yang–Mills Millennium Problem. Instead, it compiles the complete 10-step constructive dependency graph in Lean 4, proves unconditional operator and lattice capstones pure-kernel—including Stone's theorem (s914) and 283 pure-kernel theorems on the 3×3 quantum lattice (s1054–1059)—while exposing every remaining axiom."
+sessions: "001–1062"
+legacySlug: "yang-mills"
+epistemicVerdict: "axiom_backed"
+verdictLabel: "Frontier DAG · 283 pure-kernel lattice decls"
+anchorModules:
+  - module: "PhysProof.Targets.YangMillsMassGap"
+    file: "PhysProof/Targets/YangMillsMassGap.lean"
+    line: 535
+    note: "Axiom-discharged Clay target interface (explicitly NOT a Clay proof)"
+  - module: "PhysProof.Analysis.UnboundedOperator.StonesTheorem"
+    file: "PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean"
+    line: 4848
+    note: "Unconditional pure-kernel Stone correspondence (Session 914)"
+  - module: "PhysProof.Physics.QFT.Constructive.HaarPointExpectation"
+    file: "PhysProof/Physics/QFT/Constructive/HaarPointExpectation.lean"
+    line: 163
+    note: "Kernel refutation of strict Wilson positivity at β = 0 (Session 888)"
+  - module: "PhysProof.Targets.GridIsoperimetry"
+    file: "PhysProof/Targets/GridIsoperimetry.lean"
+    note: "Four-Key Vault on the 3×3 lattice (Sessions 1054–1059, 0 axioms, 0 sorrys)"
+  - module: "PhysProof.Targets.GridAreaLaw"
+    file: "PhysProof/Targets/GridAreaLaw.lean"
+    line: 60
+    note: "Uniform gapped area-law target (remains honestly open)"
+debtSummary:
+  anchors: 23
+  closure: 89
+  axioms: 0
+  sorrys: 0
+tags: ["Yang-Mills", "Spectral Theory", "Lattice QFT", "3×3 Vault"]
+---
+
+## 1. Thesis: A Kernel-Checkable Frontier Map
+
+Let the central claim be stated with zero ambiguity: **PhysProof-early has not proved the Clay Yang–Mills existence and mass-gap problem.**
+
+What the corpus actually constructed across 1,062 sessions is a **machine-checkable dependency architecture** where every foundational bridge (compact Lie groups, Osterwalder–Schrader reconstruction, Wightman axioms, unbounded self-adjoint Hamiltonians, and finite lattice entanglement) is either proved pure-kernel or pinned to an explicit, named mathematical-debt axiom.
+
+At the summit sits [`PhysProof.yang_mills_existence_and_mass_gap_unconditional`](/explore?module=PhysProof/Targets/YangMillsMassGap.lean&line=535), whose `#print axioms` audit transparently lists two mathematical-debt axioms:
+
+- `PhysProof.constructive_yang_mills_existence_axiom` — explicitly encapsulating the open continuum constructive-existence and $\Delta > 0$ mass-gap problem.
+- `PhysProof.compact_simple_classification` — classical Cartan–Killing Lie classification debt.
+
+<div class="sidenote-box">
+  <strong>Why Compile a Frontier Graph?</strong>
+  In informal physics, continuum limits and operator-domain subtleties vanish inside hand-waved phrases like “by standard spectral theory.” Compiling the DAG forces every analytic link to declare its exact hypotheses—revealing which parts are true theorems and which parts fail under counterexamples.
+</div>
+
+## 2. Pure-Kernel Operator & Plaquette Capstones
+
+Beneath the open continuum summit, three major pure-kernel results closed completely without project axioms:
+
+### Unconditional Stone Correspondence (Session 914)
+
+Every self-adjoint Hamiltonian $H = H^*$ on a complex Hilbert space $\mathcal{H}$ generates a unique strongly continuous unitary evolution group $U(t) = e^{-itH}$ recovering $H$ on its exact dense domain:
+
+$$H \psi = i \lim_{t \to 0} \frac{U(t)\psi - \psi}{t} \quad \forall \psi \in \mathcal{D}(H)$$
+
+Proved pure-kernel in [`StonesTheorem.lean:4848`](/explore?module=PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean&line=4848) atop the rebuilt unbounded Borel spectral calculus (`BorelGradeUnbounded.lean:656`) after Session 800’s kernel refutation of dyadic sampling.
+
+### The $\beta = 0$ Plaquette Refutation & $\beta > 0$ Positivity (Session 888)
+
+An early draft claimed strict positivity of the single-plaquette Wilson expectation for every inverse coupling $\beta$. At Session 888, [`haar_point_refutes_positivity`](/explore?module=PhysProof/Physics/QFT/Constructive/HaarPointExpectation.lean&line=163) proved that at the $SU(2)$ Haar point ($\beta = 0$), the expectation is identically $0$. Immediately afterward, [`su2_anchor_zero_at_haar_positive_beyond`](/explore?module=PhysProof/Physics/QFT/Constructive/PlaquettePositivity.lean&line=159) proved strict positivity for all $\beta > 0$.
+
+## 3. The Four-Key Vault on the $3 \times 3$ Lattice (Sessions 1054–1059)
+
+In the closing weeks of *PhysProof-early*, a coordinated sprint (Mischa, Gemini 4 Argon, and 22 Codex worker leaves) produced the cleanest self-contained quantum-lattice library in the corpus (`Papers/cluster-area-law`): **+11,216 net Lean lines**, **283 `assert_pure_kernel`-guarded declarations**, **108 inline example controls**, **0 new axioms**, and **0 new sorrys**.
+
+On $\mathrm{Vertex}\;3 = \mathrm{Fin}\;3 \times \mathrm{Fin}\;3$, a logical qubit is encoded into the coherent cluster code spanned by $|\psi_\pm\rangle$ supported on four active sites:
+
+$$F = (1,2), \qquad G = (1,1), \qquad H = (0,1), \qquad K = (0,0)$$
+
+with the remaining five spectator qubits fixed in $|0\rangle$. Across all $2^9 = 512$ subregions $A \subseteq \mathrm{Vertex}\;3$, regional information access is characterized by two exact Boolean if-and-only-if predicates:
+
+$$C(A) \iff F \in A \lor G \in A \lor (H \in A \land K \in A), \qquad E(A) \iff F \in A \land G \in A \land (H \in A \lor K \in A)$$
+
+| Regional Regime | Predicate | Subsets of $2^9 = 512$ | Attainable Logical Algebra (`OperatorAccess`) | Channel / Recovery Behavior |
+| --- | --- | --- | --- | --- |
+| **Completely Private** | $\neg C(A)$ | **96** | $\mathbb{C} \cdot I_2$ ($\dim 1$) | Replacement channel; reveals zero logical information |
+| **Classical Readout Only** | $C(A) \land \neg E(A)$ | **320** | Diagonal $2 \times 2$ ($\dim 2$) | Dephasing-invariant; distinguishes $0$ vs. $1$, destroys superpositions |
+| **Quantum-Eligible** | $E(A)$ | **96** | Full $M_2(\mathbb{C})$ ($\dim 4$) | Constructive CPTP decoder $\mathcal{D}_A \circ \mathcal{N}_A = \mathrm{id}$ + reference entanglement recovery |
+
+By De Morgan’s law, **complement duality** holds identically: $E(A) \iff \neg C(A^c)$—a region permits full quantum recovery if and only if its complement is completely private (`threeBoxClusterCoherent_code_private_iff`). Meanwhile, **Sections 47–52 of [`GridIsoperimetry.lean`](/explore?module=PhysProof/Targets/GridIsoperimetry.lean)** contribute a 223-theorem Boolean perturbation and lattice-absorption calculus for conditional entropy, mutual information, CMI, and tripartite information $I_3$, while honestly leaving `uniform_area_law_unconditional` at [`GridAreaLaw.lean:60`](/explore?module=PhysProof/Targets/GridAreaLaw.lean&line=60) open.

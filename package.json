@@ -1,0 +1,42 @@
+{
+  "name": "physproof-site",
+  "version": "2.0.0",
+  "description": "PhysProof Swiss Architectural Monograph & Exhibition (Sessions 001–1062) — Astro 5 + Tailwind v4 static site with full AI-native read/write MCP control.",
+  "license": "MIT",
+  "homepage": "https://physproof.thisness.us",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mischa-thisness/physproof-site.git"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "extract": "python scripts/extract-early.py",
+    "visualizers": "node scripts/build-visualizers.mjs",
+    "mcp": "python mcp/physproof_site_mcp.py",
+    "mcp:http": "python mcp/physproof_site_mcp.py --http --port 18436",
+    "mcp:test": "python mcp/physproof_site_mcp.py --self-test"
+  },
+  "dependencies": {
+    "@astrojs/mdx": "^4.3.0",
+    "@astrojs/react": "^4.3.0",
+    "@tailwindcss/vite": "^4.1.0",
+    "astro": "^5.10.0",
+    "katex": "^0.16.21",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-math": "^6.0.0",
+    "tailwindcss": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.8.0"
+  }
+}

@@ -1,0 +1,77 @@
+---
+order: 3
+number: "03"
+title: "Proof Indigestion, Compiled"
+subtitle: "Terence Tao’s ICM 2026 Lecture as a Series-Capacity Algebra, Exposition Cross-Entropy & Honest Count"
+abstract: "Formalizes Terence Tao's July 2026 ICM plenary ('Mathematics in the age of AI') as an explicit flow-network capacity algebra in Lean 4, sorts all 16 claims into 5 kernel-checked verdicts (9 provenInHouse, 3 permanentGap), proves reader attention cost equals cross-entropy H(d)+D_KL(d||a), and applies the saturation theorem honestly to PhysProof itself."
+sessions: "247–738 (V1.1)"
+legacySlug: "proof-indigestion"
+epistemicVerdict: "pure"
+verdictLabel: "0 axioms · 16 claims decided"
+anchorModules:
+  - module: "PhysProof.Foundations.Metatheory.TaoICM"
+    file: "PhysProof/Foundations/Metatheory/TaoICM.lean"
+    note: "16-claim ICM 2026 audit (TaoICM.tao_claims_audit, by decide)"
+  - module: "PhysProof.Foundations.Metatheory.TaoMath2"
+    file: "PhysProof/Foundations/Metatheory/TaoMath2.lean"
+    note: "Companion Math 2.0 formalization and bottleneck bounds"
+  - module: "PhysProof.Validation.ProofEconomyTest"
+    file: "PhysProof/Validation/ProofEconomyTest.lean"
+    note: "Empirical verification of series throughput constraints"
+  - module: "PhysProof.Validation.ExpositionChannelTest"
+    file: "PhysProof/Validation/ExpositionChannelTest.lean"
+    note: "Docstring emphasis vs. proof difficulty measured across 324 files (7,338 decls)"
+debtSummary:
+  anchors: 6
+  closure: 16
+  axioms: 0
+  sorrys: 6
+tags: ["Tao ICM 2026", "Honest Count", "Exposition Channel", "Metatheory"]
+---
+
+## 1. Taking the Flow Network Literally
+
+On 24 July 2026, Terence Tao delivered the public lecture *Mathematics in the age of AI* at the International Congress of Mathematicians. Setting aside debates about near-term AI capability as an “orthogonal complement,” Tao assumed a Working Hypothesis of abundant AI proof generation and modeled mathematical progress as a **serial pipeline**:
+
+$$\text{Open Problems} \xrightarrow{c_{\mathrm{gen}}} \text{Generation} \xrightarrow{c_{\mathrm{ver}}} \text{Verification} \xrightarrow{c_{\mathrm{exp}}} \text{Exposition} \xrightarrow{c_{\mathrm{pub}}} \text{Publication} \xrightarrow{c_{\mathrm{can}}} \text{Canonicalization}$$
+
+with a dotted **proof digestion** bypass feeding verified structure back into human understanding.
+
+At **Session 738**, *PhysProof-early* compiled that diagram into its smallest exact capacity algebra inside `Foundations/ProofEconomy/Pipeline.lean` and [`TaoICM.lean`](/explore?module=PhysProof/Foundations/Metatheory/TaoICM.lean):
+
+$$\Phi_{\mathrm{series}} = \min\!\bigl(c_{\mathrm{gen}},\, c_{\mathrm{ver}},\, c_{\mathrm{exp}},\, c_{\mathrm{pub}},\, c_{\mathrm{can}}\bigr)$$
+
+Sorting all sixteen claims of the lecture by `decide` (`TaoICM.tao_claims_audit`) produces the thesis directly: **9 `provenInHouse` · 1 `partialAnalogy` · 1 `empiricallyAnchored` · 2 `selfApplied` · 3 `permanentGap`**. Every structural theorem—min-cut for a chain, saturation, Amdahl ceiling, bottleneck migration, and the backlog dichotomy—holds regardless of whether AI advances; the Working Hypothesis is only the *antecedent* that supplies the time at which downstream stages become over-fed (`indigestion_under_WH`).
+
+## 2. Friction as an Information Channel (`ExpositionChannel.lean`)
+
+Modeling a proof’s true difficulty profile as a probability distribution $d$ over $n$ steps and a writeup’s emphasis profile as $a$, the reader’s attention cost is exact **cross-entropy**:
+
+$$\mathrm{readingCost}(d, a) \;=\; H(d) + D_{\mathrm{KL}}(d \,\|\, a)$$
+
+Five sharp theorems follow in Lean 4:
+1. **Unique Optimality:** Faithful emphasis ($a = d$) uniquely minimizes reading cost; excess effort is identically $D_{\mathrm{KL}}(d \,\|\, a)$ nats (`friction_value_eq_klDiv`).
+2. **Flat Baseline Invariance:** A uniformly flat writeup costs $\log n$ for *every* difficulty profile and carries zero signal (`flattening_carries_no_signal`).
+3. **Misleading Is Worse Than Silence:** Inverted emphasis costs strictly more than a flat writeup (`misleading_worse_than_flat`), and suppressing the single hard step drives cost unboundedly high (`slick_exposition_unbounded`). *Corollary: an exposition tool that cannot locate the hard step should flatten rather than guess.*
+
+### Measuring Ourselves (V1.1, `ExpositionChannelTest.lean`)
+
+Testing this instrument on *PhysProof-early* itself—estimating $d$ via both recorded proof attempts (`27` files / `161` decls) and proof-body length (`324` files / `7,338` decls) against docstring emphasis $a$ with 400 shuffled nulls per file—revealed a double-edged result: docstrings beat the shuffled null by **29.0%** and **30.2%** (confirming genuine difficulty tracking), yet sat slightly **above** the flat baseline—informative and misallocated at once.
+
+<div class="sidenote-box">
+  <strong>Self-Application · <code>physproof_definitive_rate_eq_zero</code></strong>
+  At publication, PhysProof held 682 provenance-verified proofs, 13 papers, <strong>0 external referee reports</strong>, and <strong>0 results incorporated into another library</strong>. By the paper’s own saturation theorem, its rate of contributing <em>definitive</em> mathematics was identically zero—with an explicit falsifier: one external referee report refutes it.
+</div>
+
+## 3. The Six-Bucket Honest-Count Antidote & Three Permanent Gaps
+
+The three `permanentGap` verdicts in Tao’s lecture—community acceptance, the expert-talk publication gate, and the codification of mathematical values—collapse into the single **Is $\to$ Ought** boundary already declared permanently open in *The In-Verse Elephant*. Inside the repository itself, Session 247’s six-bucket Honest Count serves as our operational digestion filter:
+
+| Epistemic Bucket | Meaning in the Ledger | Snapshot Count (s1062) |
+| --- | --- | --- |
+| **Genuine** | Closed without project axioms or `sorry` (`propext`, `Classical.choice`, `Quot.sound` only) | `570` |
+| **Axiom-Discharged** | Closed logically, but `#print axioms` transitively depends on explicit project axioms | `58` |
+| **Specified** | Formal interface or conditional packaging whose mathematical hypothesis carries the target | `22` |
+| **Open Sorry** | Active, honestly typed frontier target not yet closed | `8` |
+| **Permanent Admission** | Policy-protected symbolic marker encoding a deliberate philosophical or logical limit | `32` |
+| **Defects (Vacuous / Inhabitation / Transitive)** | Flagged audit items explicitly separated so they never inflate headline counts | `3` / `7` / `7` |

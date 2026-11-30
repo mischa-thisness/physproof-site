@@ -1,0 +1,59 @@
+---
+order: 6
+number: "06"
+title: "The Executable Alphabet, Compiled"
+subtitle: "Kean et al. (PNAS 2026), Two Opposing Theorems on AWARENESS A1 & the Report-Channel Boundary"
+abstract: "A formal reply to Kean et al. (PNAS 2026) proving two opposing Lean 4 theorems on AWARENESS condition A1 (notational invariance via closure_iff_pushforward vs. interpreter non-determination via a1Rich_not_determined_by_expressive_data), verifying Table 1 fMRI brackets (5.966×), and auditing 14 claims by decide."
+sessions: "763 (V1.0)"
+legacySlug: "language-of-thought"
+epistemicVerdict: "pure"
+verdictLabel: "0 axioms · 14 claims decided"
+anchorModules:
+  - module: "PhysProof.Foundations.Metatheory.LanguageOfThought"
+    file: "PhysProof/Foundations/Metatheory/LanguageOfThought.lean"
+    note: "14-claim PNAS 2026 audit (lot_claims_audit) & 3 permanent sorrys"
+  - module: "PhysProof.Foundations.Awareness.AlphabetRelativity"
+    file: "PhysProof/Foundations/Awareness/AlphabetRelativity.lean"
+    note: "closure_iff_pushforward & a1Rich_not_determined_by_expressive_data"
+  - module: "PhysProof.Validation.LanguageOfThoughtTest"
+    file: "PhysProof/Validation/LanguageOfThoughtTest.lean"
+    note: "Kernel-checked Table 1 fMRI brackets (5.966× ratio, induction < nonword control)"
+debtSummary:
+  anchors: 3
+  closure: 23
+  axioms: 0
+  sorrys: 3
+tags: ["Language of Thought", "PNAS 2026", "Neuroscience", "AWARENESS A1"]
+---
+
+## 1. The Empirical Dissociation (Kean et al., *PNAS* 2026)
+
+In July 2026, Kean, Fung, Jaggers, Chen, Rule, Benn, Tenenbaum, Piantadosi, Varley & Fedorenko (*PNAS* 123(28) e2520095123) delivered decisive neuroscientific evidence that human deductive reasoning runs independently of the natural-language network. [`LanguageOfThoughtTest.lean`](/explore?module=PhysProof/Validation/LanguageOfThoughtTest.lean) pins three sharp numerical findings from Table 1 directly in rational arithmetic:
+
+- **Sharp Ratio Bracket:** $5 \times 0.2601 < 1.5518 < 6 \times 0.2601$ (the paper reports “over four times stronger”; the true ratio is **$5.966\times$**, making $5$ the sharp integer lower bound).
+- **Induction Below Nonsense:** The induction condition’s absolute response ($0.1408 + 0.2601 = 0.4009$) sits strictly **below** the nonword-list control ($0.7407$).
+- **Inverted Sign on Harder Deduction:** The syllogistic Modus Tollens $>$ Modus Ponens estimate is **$-0.0444$**—harder formal deduction recruited *less* natural-language activity, not more.
+
+## 2. Two Opposing Theorems on AWARENESS Condition $A_1$
+
+At **Session 763 (2026-07-29)**, *PhysProof-early* turned that finding back onto its own *Participatory Proof*. Because `PhysicalAwareSystem` bundles the alphabet `A` as a field, condition $A_1$ had always carried an **undeclared parameter**. Two theorems of opposite sign inside [`AlphabetRelativity.lean`](/explore?module=PhysProof/Foundations/Awareness/AlphabetRelativity.lean) settle what $A_1$ actually depends on:
+
+1. **Notational Invariance (`closure_iff_pushforward`)** — Given any symbol map with a retraction, the pushforward system is $A_1$-closed *if and only if* the original is. Changing notation is free (the formal dual of Malik-Moraleda et al. 2025 showing Esperanto, Klingon, and Na’vi recruit the same brain network as English).
+2. **Non-Determination by Expressive Data (`isAware_not_determined_by_expressive_data` & `a1Rich_not_determined_by_expressive_data`)** — Two systems sharing identical substrate, alphabet, encoder, self-description target, honest classifier, and empirical benchmark—differing in the single field `interp`—split on `IsAware`, even at the rich witness grade where constant-map stubs are excluded.
+
+> **Moral: $A_1$ is a claim about what the interpreter can *execute*, not about what the encoder can *express*.**
+
+$$\Sigma_{\text{exec}} \;\not\equiv\; \Sigma_{\text{natural}}, \qquad A_1(S) \text{ tracks the executable interpreter } \texttt{interp}.$$
+
+<div class="sidenote-box">
+  <strong>Self-Audit on <code>GlobalWorkspace.lean</code> (Session 713)</strong>
+  Earlier theorem <code>a1_report_medium_is_thought_medium</code> interpreted A1-closure alongside the LLM “thinking in words” conjecture. Humans provide a concrete counter-case—proving that reading is <em>architecture-specific</em>, not universal. Its docstring now records that exact empirical boundary.
+</div>
+
+## 3. Fourteen Claims & Three Permanent Boundaries (`LanguageOfThought.lean`)
+
+Auditing all fourteen claims by `decide` (`lot_claims_audit`) yields **2 `provenInHouse` · 4 `empiricallyAnchored` · 2 `scopeBoundary` · 2 `selfApplied` · 3 `permanentGap` · 1 `outOfScope`**. Notably, both `selfApplied` entries critique *PhysProof* itself (we route natural language into Lean’s solver, yet have never run a controlled before-and-after benchmark). Three explicit permanent-by-design sorrys close the ledger:
+
+1. `single_channel_report_independence_gap` — in a single forward pass, a first-person report is not independent evidence of the computation that produced it (only an external verifier like the Lean kernel breaks single-channel circularity; journals and PLAIN notes do not).
+2. `lot_positive_format_open` — dissociation is negative evidence; it does not prove Lean or Brainfuck is the human language of thought.
+3. `language_as_compression_tool_uncompared` — leaving Kean et al.’s open empirical question honestly unmeasured.

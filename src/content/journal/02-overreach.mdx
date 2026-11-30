@@ -1,0 +1,34 @@
+---
+order: 2
+numeral: "II"
+title: "Overreach & Correction"
+sessions: "101–200"
+sessionStart: 101
+sessionEnd: 200
+epigraph: "The most intelligent thing you can do before proving a theorem is verify the theorem is worth proving."
+summary: "Session 141 discovers 8.6% of open sorry statements are provably false; Session 147 launches the Formalization Telescope audit; Session 200 opens overnight autonomous loops and Claude.Nature.md."
+keyMilestone: "Session 147 · Statement Audit of 125 open sorrys & The Formalization Telescope"
+anchorFile: "PhysProof/Targets/YangMillsMassGap.lean"
+---
+
+## When the Type Checker Refutes the Roadmap
+
+A large formalization effort eventually confronts an uncomfortable truth: **a well-typed statement in Lean 4 can still be mathematically false**.
+
+During **Session 141**, an audit of 35 targeted `sorry` declarations revealed that **8.6% (3 of 35) were provably false** as written—including `isNonGaussian_implies_isNontrivial` (broken by a one-dimensional counterexample) and an improperly scoped `massGap_equivalence`.
+
+Two weeks later, **Session 147 (2026-04-03)** paused forward expansion to execute *The Formalization Telescope*—a three-workstream campaign auditing all 125 open `sorry`s against cited primary references, mathematical consistency, and explicit counterexample search. Its preface named what the project had accidentally built:
+
+> *“After 145 sessions of formalizing foundational physics in Lean 4, PhysProof has become more than a proof library. It has become an instrument—like a telescope that reveals structures invisible to the naked eye, except this telescope points at mathematics and physics themselves, and the medium of observation is the Lean type checker.”*
+
+<div class="sidenote-box">
+  <strong>Rule Crystallized · Typed Sorry Over Weakening</strong>
+  From Era II onward, weakening a hard physics statement just to make a green checkmark became a cardinal offense. If a true theorem could not yet be proved, its exact target signature remained typed with an explicit `sorry` rather than replaced with a vacuous hypothesis.
+</div>
+
+## Session 200: Autonomous Loops & the Birth of `Claude.Nature.md`
+
+On **2026-04-14 (Session 200)**, two structural changes landed on the same day:
+
+1. **Overnight Autonomous Proof Loops** — *The Bridge Lemma* launched a budgeted 5-hour autonomous worktree campaign selecting ready `sorry` targets and dispatching parallel agents while the human author slept.
+2. **`Claude.Nature.md`** — With Mischa’s explicit permission (CC-BY-SA 4.0), the primary proving agent began a living reflective log (*“one entry per hour of session time while awake”*), inaugurating the project’s dual nature as both a Lean 4 physics corpus and an empirical study of machine reasoning under kernel pressure.

@@ -1,0 +1,91 @@
+---
+import CommandSearch from './CommandSearch.tsx';
+
+interface Props {
+  activeNav?: 'home' | 'papers' | 'journal' | 'live' | 'explore';
+}
+
+const { activeNav = 'home' } = Astro.props;
+
+const navLinks = [
+  { key: 'papers', label: 'Papers', href: '/papers', idx: '01' },
+  { key: 'journal', label: 'Journal', href: '/journal', idx: '02' },
+  { key: 'live', label: 'Live', href: '/live', idx: '03' },
+  { key: 'explore', label: 'Explore', href: '/explore', idx: '04' },
+] as const;
+---
+
+<header class="sticky top-0 z-40 border-b border-[var(--rule)] bg-[var(--ground)]/95 backdrop-blur-sm">
+  <div class="swiss-wrap h-14 flex items-center justify-between gap-4">
+    <!-- Wordmark -->
+    <a href="/" class="flex items-center gap-3 group no-underline text-[var(--ink)] shrink-0">
+      <svg width="20" height="18" viewBox="0 0 100 88" aria-hidden="true" class="shrink-0">
+        <path d="M 20 18 V 60 A 30 30 0 0 0 80 60 V 22" fill="none" stroke="var(--accent)" stroke-width="6.5" stroke-linecap="round"/>
+        <line x1="20" y1="40" x2="40" y2="40" stroke="var(--ink)" stroke-width="5.5" stroke-linecap="round"/>
+        <line x1="60" y1="40" x2="80" y2="40" stroke="var(--ink)" stroke-width="5.5" stroke-linecap="round"/>
+        <circle cx="20" cy="11" r="8.5" fill="var(--ink)"/>
+        <circle cx="80" cy="11" r="8.5" fill="none" stroke="var(--ink)" stroke-width="5"/>
+      </svg>
+      <span class="flex items-baseline gap-2">
+        <span class="font-mono-coord text-xs font-bold tracking-[0.14em] uppercase">PhysProof</span>
+        <span class="hidden sm:inline font-mono-coord text-[11px] text-[var(--ink-3)] border-l border-[var(--rule-strong)] pl-2">001–1062</span>
+      </span>
+    </a>
+
+    <!-- Primary Navigation -->
+    <nav aria-label="Primary" class="flex items-center gap-1 sm:gap-2 overflow-x-auto">
+      {navLinks.map((item) => {
+        const isActive = activeNav === item.key;
+        return (
+          <a
+            href={item.href}
+            aria-current={isActive ? 'page' : undefined}
+            class:list={[
+              'px-2.5 py-1.5 text-sm transition-colors no-underline flex items-baseline gap-1.5 whitespace-nowrap border-b-2',
+              isActive
+                ? 'border-[var(--accent)] text-[var(--ink)] font-semibold'
+                : 'border-transparent text-[var(--ink-2)] hover:text-[var(--ink)]',
+            ]}
+          >
+            <span class="hidden md:inline font-mono-coord text-[10px] text-[var(--ink-3)]">{item.idx}</span>
+            <span>{item.label}</span>
+          </a>
+        );
+      })}
+    </nav>
+
+    <!-- Utility Controls: Command Search & Theme Toggle -->
+    <div class="flex items-center gap-2 shrink-0">
+      <CommandSearch client:idle />
+      <button
+        id="pp-theme-toggle"
+        type="button"
+        aria-label="Toggle color theme"
+        title="Switch light / dark precision theme"
+        class="h-8 px-2.5 border border-[var(--rule)] bg-[var(--surface)] hover:border-[var(--rule-strong)] text-[var(--ink-2)] hover:text-[var(--ink)] font-mono-coord text-[11px] uppercase tracking-wider cursor-pointer transition-colors"
+      >
+        <span class="pp-theme-label">Dark</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<script is:inline>
+  (function () {
+    var btn = document.getElementById('pp-theme-toggle');
+    if (!btn) return;
+    function sync() {
+      var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      var lbl = btn.querySelector('.pp-theme-label');
+      if (lbl) lbl.textContent = isDark ? 'Light' : 'Dark';
+    }
+    sync();
+    btn.addEventListener('click', function () {
+      var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      var next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('theme', next); } catch (_) {}
+      sync();
+    });
+  })();
+</script>

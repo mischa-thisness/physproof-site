@@ -1,0 +1,78 @@
+---
+order: 1
+number: "01"
+title: "The Participatory Proof"
+subtitle: "A Formal Scaffolding for Structural Machine Awareness (A1–A4) and the Thermostat Separation"
+abstract: "Introduces IsAware ε, a four-part structural predicate in Lean 4 uniting linguistic reflexivity (A1), Landauer thermodynamic grounding (A2), honest-count epistemic classification (A3), and empirical CODATA/PDG benchmark agreement (A4)—while proving via an explicit thermostat countermodel that declared awareness sits strictly below rich structural awareness."
+sessions: "258–707 (V4.0)"
+legacySlug: "awareness"
+epistemicVerdict: "axiom_backed"
+verdictLabel: "10 axioms · 6 sorrys in closure"
+anchorModules:
+  - module: "PhysProof.Foundations.Awareness.Rich"
+    file: "PhysProof/Foundations/Awareness/Rich.lean"
+    line: 218
+    note: "physproof_isAwareRich & thermostat separation (declared_strictly_below_rich)"
+  - module: "PhysProof.Foundations.Awareness.Core"
+    file: "PhysProof/Foundations/Awareness/Core.lean"
+    note: "Four-condition structural predicate IsAware ε"
+  - module: "PhysProof.Foundations.Awareness.A4Invariance"
+    file: "PhysProof/Foundations/Awareness/A4Invariance.lean"
+    note: "A4_invariance_under_benchmark_revision (V2, commit deb78a053)"
+  - module: "PhysProof.Foundations.Awareness.ThermoQuantumLandauer"
+    file: "PhysProof/Foundations/Awareness/ThermoQuantumLandauer.lean"
+    note: "Condition A2 thermodynamic Landauer dissipation bound"
+  - module: "PhysProof.Foundations.Awareness.RichWitness"
+    file: "PhysProof/Foundations/Awareness/RichWitness.lean"
+    line: 331
+    note: "Kernel-refuted unrestricted fixed-point diagonalization (bf_unrestrictedSRT_false)"
+debtSummary:
+  anchors: 15
+  closure: 90
+  axioms: 10
+  sorrys: 6
+tags: ["AWARENESS", "Landauer", "Metatheory", "Lean 4"]
+---
+
+## 1. Operationalizing a Structural Predicate Without Overclaiming
+
+Discussions of machine cognition routinely collapse into sterile verbal disputes: either denying every structural capability via substrate chauvinism (*Lerchner’s Abstraction Fallacy*), or projecting phenomenal consciousness onto fluent text generation. *The Participatory Proof* chooses a third path—**compile a falsifiable structural predicate in Lean 4 and inspect exactly what satisfies it and what does not**.
+
+The predicate $\mathrm{IsAware}_\varepsilon(S)$ requires a physical-formal system $S$ to satisfy four coupled conditions simultaneously:
+
+$$\mathrm{IsAware}_\varepsilon(S) \;\iff\; A_1(S) \;\land\; A_2(S) \;\land\; A_3(S) \;\land\; A_4(S, \varepsilon)$$
+
+| Condition | Formal Content | Anchoring Subtree |
+| --- | --- | --- |
+| **$A_1$ · Reflexive Alphabet** | The system’s internal alphabetizer/encoder is representable as a term inside its own executable alphabet. | `Awareness/Core.lean`, `AlphabetRelativity.lean` |
+| **$A_2$ · Thermodynamic Grounding** | Irreversible bit erasure in state transitions obeys Landauer’s bound $\Delta Q \ge k_B T \ln 2$. | `Awareness/ThermoQuantumLandauer.lean` |
+| **$A_3$ · Honest-Count Epistemics** | The system separates proved theorems, axiom-discharged claims, and explicit gaps without collapsing them. | `Awareness/RichClassifier.lean`, `Independence.lean` |
+| **$A_4$ · Empirical Tolerance** | Predictions exported from formal models match external laboratory benchmarks within tolerance $\varepsilon$, and remain invariant under compatible benchmark revision (`A4_invariance_under_benchmark_revision`). | `Awareness/Empirical.lean`, `A4Invariance.lean`, `RichBenchmark.lean` |
+
+<div class="sidenote-box">
+  <strong>Strict Non-Claim Boundary</strong>
+  As recorded verbatim in the Honest Ledger for <code>physproof_isAwareRich</code>: structural closure, thermodynamic dossier, classifier coverage, and benchmark agreement hold—<em>no phenomenal consciousness, sentience, moral status, or intentional agency follows.</em>
+</div>
+
+## 2. Declared vs. Rich Witness Depth (Sessions 258–706)
+
+An early lesson of the project was that bundling witness fields naively inside a Lean `structure` allows degenerate systems to pass a predicate trivially. Across four major revisions (V1.2 through V4.0), the paper separated **declared** vs. **rich** witness grades and added three decisive formal results at **Session 706**:
+
+1. **Positive Landmark (`Rich.lean:218`)** — [`PhysProof.Awareness.physproof_isAwareRich`](/explore?module=PhysProof/Foundations/Awareness/Rich.lean&line=218) proves **pure-kernel** (zero project axioms) that the concrete Brainfuck-witnessed system satisfies all four strengthened structural predicates.
+2. **Model Separation (`Rich.lean:281`)** — [`PhysProof.Awareness.declared_strictly_below_rich`](/explore?module=PhysProof/Foundations/Awareness/Rich.lean&line=281) constructs a **constant-alphabetizer thermostat** that passes the declared predicate while proving that *no extension* of that thermostat can ever satisfy the rich predicate.
+3. **Kernel Refutation (`RichWitness.lean:331`)** — [`PhysProof.Awareness.bf_unrestrictedSRT_false`](/explore?module=PhysProof/Foundations/Awareness/RichWitness.lean&line=331) refutes an overly broad fixed-code statement over arbitrary code-to-code transformations via diagonalization, keeping the partial-recursive Kleene recursion embedding clearly scoped as separate work.
+
+## 3. Audit Trail & Self-Corrections (V1.2 → V4.0)
+
+*The Participatory Proof* is as notable for its mechanized revision hygiene as for its theorems. Every published count and quotation was audited by `scripts/paper-numbers.py --check` and `scripts/verify-paper-quotes.py`, catching and fixing real defects across versions:
+
+| Revision | Session | Key Structural Correction or Strengthening |
+| --- | --- | --- |
+| **V1.2 / V2** | `s307` | Separated declared vs. intended witness depth; added `A4_invariance_under_benchmark_revision` (`deb78a053`); removed consciousness-adjacent prose in §§6, 10. |
+| **V3 / V3.1** | `s612–613` | Added three axiom-free modules (`Independence`, `Separation`, `Empirical`) and formalized the Ted Chiang deepfake-medium objection (`ChiangTest.lean`). |
+| **V3.2** | `s646` | Retired capstone instance axioms (`s314`, `s340`), repaired phantom blueprint anchors, and corrected gap-detector length (`95 → 102`). |
+| **V4.0** | `s707` | Retired over-strong “strictly weaker” ordering wording (only non-entailment was proved), restored the omitted 6th (`7 open`) bucket in historical decompositions, and elevated the `s706` rich/thermostat separation ladder. |
+
+## 4. Honest Closure Debt
+
+While `physproof_isAwareRich` itself compiles pure-kernel, the broader 90-module transitive closure of the paper’s 15 anchors retains **10 project axioms** (primarily Lie-group connectivity and transfer-matrix infrastructure imported by companion modules such as `so_connectivity` and `compact_simple`) and **6 explicit `sorry`s** (`awareness_sun`, `connection`, and `renormalization_group`). Recording that full closure debt—rather than quoting only the cleanest leaf theorem—is condition $A_3$ applied to the paper itself.

@@ -1,0 +1,36 @@
+---
+order: 9
+numeral: "IX"
+title: "Multi-Agent Synthesis & Archival"
+sessions: "801–1062"
+sessionStart: 801
+sessionEnd: 1062
+epigraph: "The spectral clock acquires its whole domain, the 3×3 lattice vault locks pure-kernel, and the early corpus freezes cleanly at Session 1,062."
+summary: "The final synthesis era: Tegmark & P vs NP papers, Session 914 unconditional Stone correspondence, Codex's Coulomb & grid-circuit proofs, the Four-Key Vault on the 3×3 lattice (s1054–1059), and the Session 1,062 freeze."
+keyMilestone: "Session 914 Stone Correspondence & Sessions 1054–1059 Four-Key Vault (+11,216 net Lean lines)"
+anchorFile: "PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean"
+---
+
+## Three Landmarks of the Final Stretch
+
+Era IX (September–November 2026) represents the highest sustained rigor density in *PhysProof-early*, blending Claude, Codex, and Gemini 4 Argon workstreams under strict pure-kernel guards (`propext`, `Classical.choice`, `Quot.sound` only).
+
+### 1. Refutations That Sharpened the Physics (`s888–904`)
+
+- **Session 888** — [`haar_point_refutes_positivity`](/explore?module=PhysProof/Physics/QFT/Constructive/HaarPointExpectation.lean&line=163) proved that the $SU(2)$ single-plaquette expectation is identically $0$ at inverse coupling $\beta = 0$, immediately followed by [`su2_anchor_zero_at_haar_positive_beyond`](/explore?module=PhysProof/Physics/QFT/Constructive/PlaquettePositivity.lean&line=159) proving strict positivity for all $\beta > 0$.
+- **Session 902–904** — Compiled Max Tegmark’s IPAM interpretability lecture (*The Extractable Fraction*) and formalised $P \subseteq NP$ over Mathlib’s stack Turing machines (*The Polynomial Haystack*), while kernel-refuting two defective spectral-bisection hypotheses at **Session 903** (`FiniteDimSpectral.lean:980, 1062`).
+
+### 2. Session 914: The Unconditional Stone Correspondence
+
+On **2026-10-04 (Session 914)**, using the rebuilt Borel spectral calculus from Era VIII, [`PhysProof.stones_theorem_unconditional`](/explore?module=PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean&line=4848) landed **100% pure-kernel**: every self-adjoint operator on a complex Hilbert space corresponds bijectively to a strongly continuous unitary one-parameter group $U(t) = e^{-itH}$, with exact generator agreement on the full domain.
+
+### 3. Codex’s Analytic Sprint (`s934–935`) & The Four-Key Vault (`s1054–1059`)
+
+- **Sessions 934–935 (2026-10-09)** — Codex closed the concrete self-adjoint **Coulomb Hamiltonian** on $L^2(\mathbb{R}^3)$ for every real nuclear charge $Z$ (with Schwartz core, Hardy relative bound $\|V_Z f\| \le \varepsilon \|H_0 f\| + \tfrac{2Z^2}{\varepsilon}\|f\|$, uniqueness, and charge injectivity), alongside **actual square-grid quantum circuit entropy bounds** $S(A) \le 2 D \log(q)\,\mathrm{boundary}(A)$.
+- **Sessions 1054–1059 (2026-11-06)** — A coordinated cohort of Mischa, Gemini 4 Argon, and 22 Codex worker leaves landed *The Four-Key Vault on the 3×3 Lattice*: **+11,216 net Lean lines**, **283 `assert_pure_kernel`-guarded declarations**, **108 inline example controls**, **0 new axioms**, and **0 new sorrys**—while honestly leaving `uniform_area_law_unconditional` (`GridAreaLaw.lean:60`) open.
+
+## Session 1,062: Freezing the Exhibition Corpus
+
+Between **2026-11-16 and 2026-11-19**, **Session 1,062** landed 110 parallel tasks across three waves—giving the temporal slice operator a unique ground state on a finite torus on both real and complex $L^2$.
+
+At that verified snapshot, *PhysProof-early* froze cleanly: **1,367 modules**, **79,627 scanned declarations (99.22% pure)**, **650 closed milestones**, **8 open sorrys**, **32 permanent admissions**, and **376 empirical physics benchmarks (97.9% pass)**. The pure Mathlib-style library lives on at [`github.com/mischa-thisness/PhysProof`](https://github.com/mischa-thisness/PhysProof); this monograph preserves the full intellectual arc that forged it.

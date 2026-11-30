@@ -1,0 +1,67 @@
+---
+order: 8
+number: "08"
+title: "It from Bit & the In-Verse Elephant"
+subtitle: "Wheeler’s Finite Brainfuck Detector, Jaimungal’s Reverse Elephant Taxonomy & Three Permanent Gaps"
+abstract: "Unites PhysProof's pure-kernel finite It from Bit theorem (ItFromBit.lean:322) with The In-Verse Elephant (V1.3)—a formal correspondence mapping Curt Jaimungal's four local-to-global failure phenomena onto the Honest-Count classifier, adding a fifth phenomenon (Phantom), and naming three permanent-by-design philosophical gaps."
+sessions: "001–469 (V1.3)"
+legacySlug: "in-verse-elephant"
+epistemicVerdict: "permanent"
+verdictLabel: "2 axioms · 5 permanent/open sorrys"
+anchorModules:
+  - module: "PhysProof.Foundations.ItFromBit.ItFromBit"
+    file: "PhysProof/Foundations/ItFromBit/ItFromBit.lean"
+    line: 322
+    note: "Pure-kernel finite spectral-gap Brainfuck detector (PhysProof.it_from_bit)"
+  - module: "PhysProof.Foundations.Metatheory.RevElephantTaxonomy"
+    file: "PhysProof/Foundations/Metatheory/RevElephantTaxonomy.lean"
+    note: "Dual map between Jaimungal's 4 phenomena and Honest Count + Phantom"
+  - module: "PhysProof.Foundations.Metatheory.SheafOfSorries"
+    file: "PhysProof/Foundations/Metatheory/SheafOfSorries.lean"
+    note: "Local-to-global gluing obstructions across formal proof charts"
+  - module: "PhysProof.Foundations.Metatheory.HonestGaps"
+    file: "PhysProof/Foundations/Metatheory/HonestGaps.lean"
+    line: 144
+    note: "Three policy-protected permanent admissions (Is→Ought, Williamson, vagueness)"
+debtSummary:
+  anchors: 4
+  closure: 7
+  axioms: 2
+  sorrys: 5
+tags: ["It from Bit", "Reverse Elephant", "Sheaf of Sorries", "Permanent Gaps"]
+---
+
+## 1. What `PhysProof.it_from_bit` Actually Proves—and Does Not
+
+John Archibald Wheeler’s thesis—*“every physical quantity, every it, derives its ultimate significance from bits”*—easily drifts into unfalsifiable metaphor. In [`PhysProof/Foundations/ItFromBit/ItFromBit.lean:322`](/explore?module=PhysProof/Foundations/ItFromBit/ItFromBit.lean&line=322), *PhysProof-early* isolated a crisp, **100% pure-kernel** theorem:
+
+> For any finite, unary-encoded natural-number energy spectrum and sufficient execution fuel, a compiled Brainfuck program halts returning `1` if and only if the stated finite spectral-gap predicate holds.
+
+The Honest Ledger pairs that theorem with its exact boundary: it applies strictly to finite unary spectra with a fuel lower bound; it neither decides the general infinite spectral-gap problem (undecidable by Cubitt–Perez-Garcia–Wolf) nor asserts that all physics is computable.
+
+## 2. The In-Verse Elephant: Mapping Local-to-Global Failures
+
+In April 2026, Curt Jaimungal’s plenary *The Reverse Elephant* proposed a four-phenomenon taxonomy of local-to-global failure (*Anamorphosis*, *Blocked*, *Cornucopia*, *Diagonalisation*). *The In-Verse Elephant, Compiled* (V1.3, [`RevElephantTaxonomy.lean`](/explore?module=PhysProof/Foundations/Metatheory/RevElephantTaxonomy.lean) & [`SheafOfSorries.lean`](/explore?module=PhysProof/Foundations/Metatheory/SheafOfSorries.lean)) builds a machine-checkable dual between that taxonomy and Session 247’s Honest-Count classifier—while identifying a **fifth phenomenon** Jaimungal did not name:
+
+| Failure Mode | Formal Verification Dual | Role in PhysProof |
+| --- | --- | --- |
+| **Anamorphosis / Perspective Drift** | `specified` / conditional repackaging | Local type signature looks right from one angle while smuggling hypotheses |
+| **Blocked Gluing ($H^1 \neq 0$)** | `open` / `stuck` `sorry` | Local lemmas compile cleanly, but global transition maps obstruct assembly |
+| **Cornucopia (Over-generation)** | `axiom_discharged` | Abundant derived consequences resting on unchecked upstream postulates |
+| **Diagonalisation** | `vacuous` / kernel refutations | Self-referential or unrestricted quantifiers refuted by explicit countermodels (`bf_unrestrictedSRT_false`) |
+| **Phantom *(5th phenomenon)*** | Scanner-regression / empty membership | Bookkeeping reports membership without kernel content (caught in Session 247 & Session 270 scanner fix `71.1% → 33.6%`) |
+
+Four gaps Jaimungal flags as potentially unbridgeable—*Formula $\to$ Is*, *Syntax $\to$ Semantics*, *P $\to$ Q* (in the structural sense), and *State $\to$ Measurement*—admit non-decorative **partial closures** against conditions A1–A4 of *The Participatory Proof*.
+
+<div class="sidenote-box">
+  <strong>What This Paper Does Not Claim</strong>
+  This essay is a dialogue, not a refutation: Jaimungal’s argument <em>wins</em> on three fundamental gaps, the sheaf-theoretic correspondence of §§5–6 is explicitly marked as a research direction rather than a proved theorem, and when the June 2026 provenance recount moved the live genuine floor <strong>down</strong> (<code>719 → 586</code>), the paper documented the drop verbatim as proof that self-auditing works.
+</div>
+
+## 3. Three Permanent-by-Design Limits (`HonestGaps.lean`)
+
+Across the 1,367-module corpus, **32 `sorry` markers** are policy-protected *permanent admissions* that automated provers are forbidden to discharge. Inside [`HonestGaps.lean:144`](/explore?module=PhysProof/Foundations/Metatheory/HonestGaps.lean&line=144), three philosophical limits survive without reformation:
+
+1. **Hume’s *Is $\to$ Ought* Gap (`is_implies_ought_gap`)** — descriptive physical state does not deductively compel normative obligation.
+2. **Williamson’s *Predicate $\to$ Extension* Gap** — formal predicates do not exhaust semantic reference.
+3. **Ontological Vagueness** — marking where crisp binary type membership ceases to carve continuous reality cleanly.

@@ -1,0 +1,87 @@
+name: CI — Build, MCP Self-Test & Privacy Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Verify Astro static production build
+        run: npm run build
+
+      - name: Verify published llms.txt & key static outputs
+        run: |
+          test -f dist/index.html
+          test -f dist/llms.txt
+          test -f dist/sitemap.xml
+          test -f dist/papers/index.html
+          test -f dist/journal/index.html
+          test -f dist/explore/index.html
+          test -f dist/atlas/index.html
+          test -f dist/argon/index.html
+
+      - name: Syntax-check Python & Node scripts
+        run: |
+          python3 -m py_compile mcp/physproof_site_mcp.py scripts/extract-early.py
+          node --check scripts/build-visualizers.mjs
+
+      - name: Run isolated MCP & content validation self-test
+        run: python3 mcp/physproof_site_mcp.py --self-test
+
+      - name: Zero-PII & hardcoded path scan
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path(".")
+          skip = {".git", "node_modules", "dist", ".astro", ".wrangler"}
+          patterns = [
+              ("windows_home", re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]+", re.I)),
+              ("macos_home", re.compile(r"/Users/[A-Za-z0-9._-]+")),
+              ("tailscale_dns", re.compile(r"\b[a-z0-9-]+\.[a-z0-9-]+\.ts\.net\b", re.I)),
+              ("personal_email", re.compile(r"[a-zA-Z0-9._%+-]+@(?:gmail\.com|thisness\.us)\b", re.I)),
+              ("agent_scratch", re.compile(r"\.gemini[/\\]antigravity", re.I)),
+          ]
+          hits = []
+          for p in root.rglob("*"):
+              if any(part in skip for part in p.parts) or not p.is_file():
+                  continue
+              if p.suffix.lower() in {".png", ".woff2", ".woff", ".ico", ".gz"}:
+                  continue
+              if "atlas" in p.parts and "bin" in p.parts:
+                  continue
+              if p.as_posix().endswith(".github/workflows/ci.yml"):
+                  continue
+              txt = p.read_text(encoding="utf-8", errors="ignore")
+              for name, rx in patterns:
+                  for m in rx.finditer(txt):
+                      hits.append((p.as_posix(), name, m.group(0)))
+          if hits:
+              for h in hits[:30]:
+                  print("PII/PATH LEAK:", h)
+              sys.exit(1)
+          print("Zero-PII & portable-path audit PASSED (0 hits).")
+          PY

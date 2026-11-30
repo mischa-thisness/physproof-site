@@ -1,0 +1,1520 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>PhysProof-Argon — 3D Live Formal Verification Cosmos (WebGL2 + WebAssembly)</title>
+  <meta name="description" content="Interactive 3D WebGL2 + WebAssembly live observatory uniting the Proof Atlas, the Milestone Dependency Graph, Live Lean 4 Source Inspector, Cognitive Activity Emitter, 631-Term Glossary, and 28 Companion/Pillar Papers."/>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23050a18' stroke='%2338bdf8' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23fbbf24'/%3E%3C/svg%3E"/>
+  <link rel="stylesheet" href="/fonts.css"/>
+  <style>
+    :root {
+      --bg-deep: #040711;
+      --bg-panel: rgba(10, 15, 30, 0.88);
+      --bg-panel-solid: #0b1122;
+      --bg-card: rgba(17, 25, 48, 0.78);
+      --bg-card-hover: rgba(26, 38, 72, 0.92);
+      --border-dim: rgba(96, 165, 250, 0.22);
+      --border-bright: rgba(56, 189, 248, 0.56);
+      --fg-main: #f1f5f9;
+      --fg-dim: #cbd5e1;
+      --fg-mute: #94a3b8;
+      --cyan: #38bdf8;
+      --emerald: #34d399;
+      --gold: #fbbf24;
+      --rose: #fb7185;
+      --violet: #c084fc;
+      --indigo: #818cf8;
+      --teal: #2dd4bf;
+      --font-serif: 'Newsreader', 'Source Serif 4', Georgia, serif;
+      --font-sans: 'Source Sans 3', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', ui-monospace, monospace;
+      --argon-top-h: 112px;
+      --argon-bottom-h: 48px;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: var(--fg-main);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      user-select: none;
+    }
+
+    /* Full-Viewport WebGL2 3D Canvas */
+    #argon-gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 1;
+      cursor: grab;
+    }
+
+    /* 3D Projected Callout Pins & Continent Beacons */
+    #argon-3d-labels {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      overflow: hidden;
+    }
+
+    .argon-3d-pin {
+      position: absolute;
+      top: 0;
+      left: 0;
+      margin-left: 14px;
+      margin-top: -18px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: rgba(8, 13, 28, 0.92);
+      border: 1px solid var(--cyan);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.65), 0 0 12px rgba(56, 189, 248, 0.32);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    .argon-3d-pin.pin-selected {
+      border-color: var(--gold);
+      box-shadow: 0 4px 22px rgba(0, 0, 0, 0.8), 0 0 16px rgba(251, 191, 36, 0.45);
+    }
+    .argon-3d-pin .pin-kind {
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      font-weight: 700;
+    }
+    .argon-3d-pin.pin-selected .pin-kind { color: var(--gold); }
+    .argon-3d-pin .pin-mod {
+      font-size: 9.5px;
+      color: var(--fg-dim);
+    }
+
+    .argon-continent-tag {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: center;
+      margin-left: -60px;
+      margin-top: -12px;
+      pointer-events: auto;
+      background: rgba(11, 18, 38, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      color: #cbd5e1;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      transition: all 0.15s ease;
+    }
+    .argon-continent-tag:hover {
+      border-color: var(--cyan);
+      color: #fff;
+      background: rgba(14, 116, 144, 0.45);
+    }
+
+    /* Top Header & Interactive 11-Pill Stat Bar */
+    #argon-top-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      background: linear-gradient(180deg, rgba(6, 10, 22, 0.96) 0%, rgba(8, 13, 28, 0.82) 100%);
+      border-bottom: 1px solid var(--border-dim);
+      backdrop-filter: blur(14px);
+      padding: 8px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .argon-brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .argon-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .argon-orb {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 32%, #7dd3fc, #0284c7 55%, #1e1b4b 100%);
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.65);
+      position: relative;
+    }
+    .argon-brand h1 {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 16.5px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      background: linear-gradient(90deg, #ffffff, #bae6fd, #e9d5ff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .pp-scale-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid var(--border-dim);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+    }
+    .pp-scale-switcher a {
+      color: var(--fg-dim);
+      text-decoration: none;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-weight: 600;
+      transition: background 0.14s ease, color 0.14s ease;
+      white-space: nowrap;
+    }
+    .pp-scale-switcher a:hover {
+      color: #fff;
+      background: rgba(56, 189, 248, 0.14);
+    }
+    .pp-scale-switcher a[aria-current="page"] {
+      color: #040711;
+      background: var(--cyan);
+      font-weight: 700;
+    }
+    .argon-brand-badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      color: var(--cyan);
+      font-weight: 600;
+    }
+
+    .argon-controls-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .argon-ctrl-group {
+      display: flex;
+      align-items: center;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .argon-ctrl-lbl {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--fg-mute);
+      padding: 0 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .argon-ctrl-btn {
+      background: transparent;
+      border: none;
+      color: var(--fg-dim);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .argon-ctrl-btn:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .argon-ctrl-btn.active {
+      color: #040711;
+      background: var(--cyan);
+      font-weight: 700;
+    }
+
+    #argon-global-search {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      color: #fff;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      padding: 5px 10px;
+      width: 230px;
+      outline: none;
+    }
+    #argon-global-search:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);
+    }
+
+    /* Header Stats Strip */
+    #argon-header-stats {
+      display: grid;
+      grid-template-columns: repeat(11, minmax(95px, 1fr));
+      gap: 6px;
+      overflow-x: auto;
+    }
+    .argon-stat-pill {
+      background: rgba(15, 23, 45, 0.78);
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      padding: 5px 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1px;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s ease;
+    }
+    .argon-stat-pill:hover, .argon-stat-pill.active {
+      background: rgba(26, 40, 78, 0.92);
+      border-color: var(--cyan);
+      transform: translateY(-1px);
+    }
+    .asp-label {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.07em;
+      color: var(--fg-dim);
+      font-weight: 700;
+    }
+    .asp-val {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 800;
+      color: #fff;
+    }
+    .asp-sub {
+      font-size: 9.5px;
+      color: var(--fg-mute);
+    }
+    .st-emerald .asp-val { color: var(--emerald); }
+    .st-cyan .asp-val { color: var(--cyan); }
+    .st-gold .asp-val { color: var(--gold); }
+    .st-rose .asp-val { color: var(--rose); }
+    .st-violet .asp-val { color: var(--violet); }
+    .st-teal .asp-val { color: var(--teal); }
+    .st-indigo .asp-val { color: var(--indigo); }
+    .st-sky .asp-val { color: #7dd3fc; }
+    .st-amber .asp-val { color: #fcd34d; }
+
+    /* Left Dock: Live Cognitive Activity & Emission Stream */
+    #argon-left-dock {
+      position: fixed;
+      top: calc(var(--argon-top-h, 112px) + 8px);
+      left: 12px;
+      bottom: calc(var(--argon-bottom-h, 48px) + 8px);
+      width: 310px;
+      z-index: 8;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-dim);
+      border-radius: 10px;
+      backdrop-filter: blur(14px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+    }
+    #argon-left-dock.dock-collapsed {
+      transform: translateX(calc(-100% - 24px));
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .argon-dock-header {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border-dim);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.65);
+    }
+    .argon-dock-title {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--cyan);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .argon-live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+      animation: argonPulse 1.8s infinite;
+    }
+    @keyframes argonPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+
+    #argon-events-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      user-select: text;
+    }
+
+    .argon-ev-card {
+      background: var(--bg-card);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-left: 3px solid var(--cyan);
+      border-radius: 7px;
+      padding: 9px 10px;
+      transition: all 0.14s ease;
+    }
+    .argon-ev-card:hover, .argon-ev-card.active {
+      background: var(--bg-card-hover);
+      border-color: var(--border-bright);
+    }
+    .argon-ev-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 5px;
+      flex-wrap: wrap;
+    }
+    .argon-ev-pill {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(56, 189, 248, 0.18);
+      color: var(--cyan);
+    }
+    .argon-ev-proved, .argon-ev-milestone { background: rgba(52, 211, 153, 0.2); color: var(--emerald); }
+    .argon-ev-stuck, .argon-ev-deadend { background: rgba(251, 113, 133, 0.2); color: var(--rose); }
+    .argon-ev-discovery, .argon-ev-insight { background: rgba(192, 132, 252, 0.2); color: var(--violet); }
+    .argon-ev-sess {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--fg-mute);
+    }
+    .argon-ev-node {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--gold);
+      margin-left: auto;
+      max-width: 145px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .argon-ev-svg {
+      margin: 6px 0;
+      padding: 6px;
+      background: rgba(4, 7, 17, 0.65);
+      border-radius: 5px;
+      max-height: 95px;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+    }
+    .argon-ev-svg svg {
+      max-width: 100%;
+      max-height: 82px;
+      height: auto;
+    }
+    .argon-ev-msg {
+      margin: 4px 0 6px;
+      font-size: 12px;
+      line-height: 1.48;
+      color: #e2e8f0;
+    }
+    .argon-ev-plg {
+      background: rgba(15, 23, 42, 0.78);
+      border-left: 2px solid var(--gold);
+      padding: 5px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+      line-height: 1.42;
+    }
+    .argon-plg-tag {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--gold);
+    }
+    .argon-plg-breaks {
+      font-size: 10px;
+      color: var(--fg-mute);
+      margin-top: 3px;
+      font-style: italic;
+    }
+    .argon-ev-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    /* Right Dock: Multi-Tab Inspection, Live Lean 4 Source, Papers & Glossary Studio */
+    #argon-right-dock {
+      position: fixed;
+      top: calc(var(--argon-top-h, 112px) + 8px);
+      right: 12px;
+      bottom: calc(var(--argon-bottom-h, 48px) + 8px);
+      width: 420px;
+      z-index: 8;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-dim);
+      border-radius: 10px;
+      backdrop-filter: blur(14px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+    }
+    #argon-right-dock.dock-collapsed {
+      transform: translateX(calc(100% + 24px));
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .argon-studio-tabs {
+      display: flex;
+      align-items: stretch;
+      border-bottom: 1px solid var(--border-dim);
+      background: rgba(15, 23, 42, 0.85);
+    }
+    .argon-tab-btn {
+      flex: 1;
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--fg-dim);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 8px 3px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      white-space: nowrap;
+    }
+    .argon-tab-btn.argon-tab-collapse {
+      flex: 0 0 32px;
+      color: var(--fg-mute);
+      border-left: 1px solid var(--border-dim);
+    }
+    .argon-tab-btn:hover { color: #fff; }
+    .argon-tab-btn.active {
+      color: var(--cyan);
+      border-bottom-color: var(--cyan);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .argon-studio-pane {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      user-select: text;
+    }
+
+    /* Inspector Styles */
+    .argon-insp-badges {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+    .argon-badge {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+    .badge-type { background: rgba(56, 189, 248, 0.16); color: var(--cyan); }
+    .badge-ok { background: rgba(52, 211, 153, 0.18); color: var(--emerald); }
+    .badge-sorry { background: rgba(251, 113, 133, 0.2); color: var(--rose); }
+    .badge-emp { background: rgba(251, 191, 36, 0.2); color: var(--gold); }
+    .badge-trust { background: rgba(192, 132, 252, 0.2); color: var(--violet); }
+
+    .argon-insp-title {
+      margin: 4px 0 6px;
+      font-family: var(--font-mono);
+      font-size: 15px;
+      word-break: break-all;
+      color: #fff;
+    }
+    .argon-insp-mod {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--fg-dim);
+      margin-bottom: 10px;
+    }
+    .argon-sig-box {
+      background: #060a17;
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      padding: 9px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: #93c5fd;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      margin: 8px 0;
+    }
+    .argon-notes-box {
+      background: rgba(15, 23, 42, 0.75);
+      border-left: 3px solid var(--cyan);
+      padding: 8px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      line-height: 1.5;
+      margin: 8px 0;
+      color: #cbd5e1;
+    }
+    .argon-insp-actions {
+      display: flex;
+      gap: 8px;
+      margin: 10px 0;
+    }
+    .argon-btn-primary, .argon-btn-secondary {
+      flex: 1;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .argon-btn-primary {
+      background: linear-gradient(90deg, #0284c7, #2563eb);
+      color: #fff;
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .argon-btn-primary:hover { filter: brightness(1.12); }
+    .argon-btn-secondary {
+      background: rgba(30, 41, 59, 0.85);
+      color: #e2e8f0;
+      border-color: var(--border-dim);
+    }
+
+    .argon-insp-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin: 10px 0;
+    }
+    .argon-metric-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      padding: 6px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .argon-metric-box span {
+      font-size: 10px;
+      color: var(--fg-mute);
+      text-transform: uppercase;
+    }
+    .argon-metric-box strong {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: #fff;
+    }
+
+    .argon-sec-title {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      color: var(--fg-dim);
+      margin: 14px 0 6px;
+      text-transform: uppercase;
+    }
+    .argon-chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .argon-node-chip, .argon-mini-chip, .argon-mini-btn {
+      background: rgba(30, 41, 59, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      color: #e2e8f0;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.12s ease;
+    }
+    .argon-node-chip:hover, .argon-mini-chip:hover, .argon-mini-btn:hover {
+      border-color: var(--cyan);
+      color: #fff;
+      background: rgba(14, 116, 144, 0.38);
+    }
+    .chip-gold { border-color: rgba(251, 191, 36, 0.4); color: var(--gold); }
+    .chip-amber { border-color: rgba(251, 191, 36, 0.35); color: #fde68a; }
+    .chip-violet { border-color: rgba(192, 132, 252, 0.4); color: #e9d5ff; }
+    .chip-sorry { border-color: rgba(251, 113, 133, 0.45); color: var(--rose); }
+
+    /* Live Lean 4 Source Code Inspector */
+    .argon-source-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+      border-bottom: 1px solid var(--border-dim);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    #argon-source-code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.55;
+      background: #050814;
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      padding: 6px 0;
+      overflow-x: auto;
+    }
+    .ln-row {
+      display: flex;
+      align-items: baseline;
+      padding: 1px 8px;
+      white-space: pre;
+    }
+    .ln-row:hover { background: rgba(56, 189, 248, 0.08); }
+    .ln-row-active {
+      background: rgba(251, 191, 36, 0.18) !important;
+      border-left: 3px solid var(--gold);
+    }
+    .ln-num {
+      width: 38px;
+      flex-shrink: 0;
+      color: var(--fg-mute);
+      text-align: right;
+      padding-right: 8px;
+      font-size: 10px;
+      user-select: none;
+    }
+    .ln-gutter {
+      width: 108px;
+      flex-shrink: 0;
+      padding-right: 6px;
+    }
+    .ln-decl-badge {
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 3px;
+      border: none;
+      cursor: pointer;
+    }
+    .ln-badge-ok { background: rgba(52, 211, 153, 0.22); color: var(--emerald); }
+    .ln-badge-sorry { background: rgba(251, 113, 133, 0.28); color: var(--rose); }
+    .ln-badge-emp { background: rgba(251, 191, 36, 0.25); color: var(--gold); }
+    .ln-badge-ax { background: rgba(192, 132, 252, 0.25); color: var(--violet); }
+    .ln-kw { color: #c084fc; font-weight: 600; }
+    .ln-tac { color: #38bdf8; }
+    .ln-com { color: #94a3b8; font-style: italic; }
+
+    /* Semantic No-WebGL2 Fallback Directory */
+    body.argon-fallback-mode {
+      overflow-y: auto;
+      user-select: text;
+    }
+    body.argon-fallback-mode #argon-gl-canvas,
+    body.argon-fallback-mode #argon-3d-labels,
+    body.argon-fallback-mode #argon-left-dock,
+    body.argon-fallback-mode #argon-right-dock,
+    body.argon-fallback-mode #argon-3d-nav-hint,
+    body.argon-fallback-mode #argon-mobile-dock-bar {
+      display: none !important;
+    }
+    #argon-fallback {
+      position: relative;
+      z-index: 20;
+      max-width: 980px;
+      margin: calc(var(--argon-top-h, 112px) + 20px) auto 80px;
+      padding: 0 20px;
+      user-select: text;
+    }
+    .argon-fb-wrap {
+      background: var(--bg-panel-solid);
+      border: 1px solid var(--border-dim);
+      border-radius: 12px;
+      padding: 24px 28px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+    }
+    .argon-fb-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      font-weight: 700;
+    }
+    .argon-fb-head h2 {
+      font-family: var(--font-serif);
+      font-size: 26px;
+      margin: 6px 0 10px;
+      color: var(--fg-main);
+    }
+    .argon-fb-head p {
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--fg-dim);
+      margin: 0 0 14px;
+    }
+    .argon-fb-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .argon-fb-links a {
+      color: var(--cyan);
+      text-decoration: none;
+      padding: 5px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--border-dim);
+      background: rgba(15, 23, 42, 0.85);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .argon-fb-links a:hover { border-color: var(--cyan); color: #fff; }
+    .argon-fb-search-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 18px;
+    }
+    .argon-fb-search-row label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--fg-mute);
+    }
+    .argon-fb-search-row input {
+      background: #060a17;
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      padding: 8px 12px;
+      color: var(--fg-main);
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+    .argon-fb-cluster {
+      border: 1px solid var(--border-dim);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 10px;
+      background: var(--bg-card);
+    }
+    .argon-fb-cluster summary {
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      font-size: 14px;
+    }
+    .argon-fb-cluster summary span {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--fg-mute);
+    }
+    .argon-fb-gloss {
+      font-size: 12.5px;
+      color: var(--fg-dim);
+      margin: 8px 0;
+    }
+    .argon-fb-list {
+      margin: 8px 0 4px;
+      padding-left: 18px;
+      line-height: 1.65;
+    }
+    .argon-fb-list a { color: var(--cyan); text-decoration: none; }
+    .argon-fb-list a:hover { text-decoration: underline; }
+    .argon-fb-meta { font-size: 12px; color: var(--fg-mute); }
+    .argon-fb-papers { margin-top: 20px; }
+    .argon-fb-papers h3 { font-family: var(--font-serif); font-size: 18px; margin: 0 0 10px; }
+    .argon-fb-paper-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    /* Papers & Glossary Cards */
+    .argon-studio-toolbar {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .argon-studio-toolbar input, .argon-studio-toolbar select {
+      flex: 1;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      color: #fff;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 6px 9px;
+    }
+    .argon-papers-list, .argon-glossary-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .argon-paper-card, .argon-glossary-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: 8px;
+      padding: 10px;
+      transition: all 0.14s ease;
+    }
+    .argon-paper-card.active, .argon-paper-card:hover, .argon-glossary-card:hover {
+      border-color: var(--gold);
+      background: var(--bg-card-hover);
+    }
+    .apc-top {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--cyan);
+      margin-bottom: 4px;
+    }
+    .apc-title, .agc-titles h4 {
+      margin: 0 0 5px;
+      font-size: 13.5px;
+      color: #fff;
+    }
+    .apc-desc, .agc-def {
+      margin: 0 0 8px;
+      font-size: 11.5px;
+      line-height: 1.48;
+      color: #cbd5e1;
+    }
+    .apc-anchors, .apc-actions, .agc-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
+    .apc-sorrys {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--rose);
+      margin: 5px 0;
+    }
+    .agc-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .agc-svg {
+      width: 40px;
+      height: 40px;
+      flex-shrink: 0;
+      color: var(--cyan);
+    }
+    .agc-svg svg { width: 40px; height: 40px; }
+    .agc-titles { flex: 1; }
+    .agc-cat {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--violet);
+      text-transform: uppercase;
+    }
+    .agc-plain {
+      background: rgba(15, 23, 42, 0.72);
+      border-left: 2px solid var(--cyan);
+      padding: 5px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      color: #94a3b8;
+      margin-bottom: 6px;
+    }
+
+    /* Stats Analytical Drawer */
+    .argon-bucket-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+    .argon-bucket-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: 6px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      cursor: pointer;
+      color: #fff;
+      text-align: left;
+    }
+    .argon-bucket-btn:hover { border-color: var(--cyan); background: var(--bg-card-hover); }
+    .argon-bucket-btn strong { font-family: var(--font-mono); font-size: 13px; }
+    .argon-bucket-btn span { font-size: 10px; color: var(--fg-dim); }
+
+    .argon-phase-strip {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 5px;
+    }
+    .argon-phase-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: 5px;
+      padding: 5px;
+      color: #fff;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .argon-phase-btn:hover { border-color: var(--gold); }
+
+    /* Bottom Live Telemetry & Emission Ticker */
+    #argon-bottom-bar {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 8px;
+      height: 44px;
+      z-index: 9;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-dim);
+      border-radius: 8px;
+      backdrop-filter: blur(12px);
+      padding: 4px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    #argon-live-emission-banner {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      overflow: hidden;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .argon-banner-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .argon-banner-target {
+      background: rgba(251, 191, 36, 0.16);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      color: var(--gold);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .argon-banner-mod {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--fg-mute);
+    }
+    .argon-banner-msg {
+      font-size: 11.5px;
+      color: #e2e8f0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .argon-banner-plg {
+      font-size: 11px;
+      color: var(--cyan);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .argon-plg-conf {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: rgba(56, 189, 248, 0.16);
+    }
+
+    /* Active Filter Chip & Timelapse Bar */
+    #argon-active-filter-chip {
+      position: fixed;
+      top: calc(var(--argon-top-h, 112px) + 12px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9;
+      background: rgba(14, 116, 144, 0.92);
+      border: 1px solid var(--cyan);
+      border-radius: 999px;
+      padding: 5px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+    }
+    #argon-active-filter-chip button {
+      background: rgba(0, 0, 0, 0.35);
+      border: none;
+      color: #fff;
+      padding: 2px 7px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-family: var(--font-mono);
+      font-size: 10px;
+    }
+
+    #argon-timelapse-bar {
+      position: fixed;
+      bottom: calc(var(--argon-bottom-h, 48px) + 38px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9;
+      background: var(--bg-panel);
+      border: 1px solid var(--gold);
+      border-radius: 999px;
+      padding: 6px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    #argon-timelapse-slider { width: 220px; }
+
+    /* Floating Dock Restore Pills & 3D Viewport Navigation Hint */
+    .argon-dock-restore-btn {
+      position: fixed;
+      top: calc(var(--argon-top-h, 112px) + 12px);
+      z-index: 9;
+      background: rgba(10, 18, 38, 0.92);
+      border: 1px solid var(--border-bright);
+      color: var(--cyan);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(10px);
+      transition: all 0.15s ease;
+    }
+    .argon-dock-restore-btn:hover {
+      background: rgba(14, 116, 144, 0.45);
+      color: #fff;
+    }
+    .argon-dock-restore-btn.restore-left { left: 12px; }
+    .argon-dock-restore-btn.restore-right { right: 12px; }
+
+    #argon-3d-nav-hint {
+      position: fixed;
+      bottom: calc(var(--argon-bottom-h, 48px) + 10px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 6;
+      background: rgba(8, 13, 28, 0.76);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 999px;
+      padding: 3px 12px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--fg-dim);
+      white-space: nowrap;
+      pointer-events: none;
+      backdrop-filter: blur(6px);
+    }
+
+    /* Mobile / Tablet Quick-Switch Bar */
+    #argon-mobile-dock-bar {
+      display: none;
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: calc(var(--argon-bottom-h, 48px) + 8px);
+      z-index: 11;
+      background: rgba(8, 14, 30, 0.94);
+      border: 1px solid var(--border-bright);
+      border-radius: 999px;
+      padding: 4px;
+      gap: 4px;
+      justify-content: space-between;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+    }
+    .argon-mob-btn {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--fg-dim);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 6px 4px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .argon-mob-btn.active {
+      background: var(--cyan);
+      color: #040711;
+    }
+
+    /* Split-Screen Paper Reader Modal */
+    #argon-paper-reader-modal {
+      position: fixed;
+      top: calc(var(--argon-top-h, 112px) + 8px);
+      left: 12px;
+      width: min(740px, calc(100vw - 456px));
+      bottom: calc(var(--argon-bottom-h, 48px) + 8px);
+      z-index: 12;
+      background: var(--bg-panel-solid);
+      border: 1px solid var(--gold);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.85);
+    }
+    .argon-reader-header {
+      padding: 8px 12px;
+      background: rgba(15, 23, 42, 0.95);
+      border-bottom: 1px solid var(--border-dim);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gold);
+    }
+    #argon-reader-anchors {
+      padding: 6px 12px;
+      background: rgba(8, 13, 28, 0.95);
+      border-bottom: 1px solid var(--border-dim);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    #argon-reader-iframe {
+      flex: 1;
+      width: 100%;
+      border: none;
+      background: #0c0d12;
+    }
+
+    /* Boot Overlay */
+    #argon-boot-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: radial-gradient(circle at center, #0a122c 0%, #030611 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+    #argon-boot-overlay.argon-boot-hidden {
+      display: none !important;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    body.argon-paused *, body.argon-paused *::before, body.argon-paused *::after {
+      animation-play-state: paused !important;
+      transition: none !important;
+    }
+    .argon-boot-spinner {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      border: 3px solid rgba(56, 189, 248, 0.2);
+      border-top-color: var(--cyan);
+      border-right-color: var(--violet);
+      animation: argonSpin 0.9s linear infinite;
+    }
+    @keyframes argonSpin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 1440px) {
+      #argon-left-dock { width: 270px; }
+      #argon-right-dock { width: 370px; }
+      #argon-paper-reader-modal { width: min(640px, calc(100vw - 404px)); }
+      .argon-controls-row {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        max-width: 100%;
+        scrollbar-width: none;
+      }
+      .argon-ctrl-group, #argon-global-search { flex-shrink: 0; }
+    }
+    @media (max-width: 1180px) {
+      #argon-left-dock { width: 250px; }
+      #argon-right-dock { width: 340px; }
+      #argon-paper-reader-modal { left: 12px; right: 12px; width: auto; }
+      #argon-3d-nav-hint { display: none; }
+    }
+    @media (max-width: 900px) {
+      #argon-top-bar { padding: 6px 10px; gap: 5px; }
+      .argon-brand-badge { display: none; }
+      .argon-stat-pill { padding: 4px 7px; }
+      .argon-stat-pill .asp-sub { display: none; }
+      #argon-mobile-dock-bar { display: flex; }
+      #argon-left-dock, #argon-right-dock {
+        left: 10px;
+        right: 10px;
+        width: auto;
+        top: auto;
+        bottom: calc(var(--argon-bottom-h, 48px) + 46px);
+        height: 46vh;
+      }
+      #argon-left-dock.dock-collapsed, #argon-right-dock.dock-collapsed {
+        transform: translateY(calc(100% + 60px));
+        opacity: 0;
+        pointer-events: none;
+      }
+      .argon-dock-restore-btn { display: none !important; }
+      #argon-paper-reader-modal {
+        left: 10px;
+        right: 10px;
+        width: auto;
+        bottom: calc(var(--argon-bottom-h, 48px) + 46px);
+      }
+    }
+  </style>
+<style>
+.pp-scale-switcher a { white-space: nowrap; }
+.argon-controls-row { flex-wrap: wrap !important; overflow-x: visible !important; gap: 5px !important; }
+.argon-ctrl-btn { padding: 3px 7px !important; font-size: 10.5px !important; }
+#argon-global-search { width: 175px !important; }
+</style></head>
+<body>
+  <!-- Boot Overlay -->
+  <div id="argon-boot-overlay">
+    <div class="argon-boot-spinner"></div>
+    <div style="font-family:var(--font-mono);font-size:15px;font-weight:700;color:#fff;letter-spacing:0.06em">PHYSPROOF · ARGON 3D COSMOS</div>
+    <div id="argon-boot-status" style="font-family:var(--font-mono);font-size:12px;color:var(--cyan)">Initializing WebGL2 + WebAssembly kernel…</div>
+  </div>
+
+  <!-- Full-Viewport WebGL2 3D Canvas, Projected Label Layer & Semantic Fallback -->
+  <canvas id="argon-gl-canvas"></canvas>
+  <div id="argon-3d-labels"></div>
+  <main id="argon-fallback" hidden aria-label="PhysProof-Argon Semantic Directory Fallback"></main>
+
+  <!-- Top Command Header & Interactive 11-Stat Lens Bar -->
+  <header id="argon-top-bar">
+    <div class="argon-brand-row">
+      <div class="argon-brand">
+        <div class="argon-orb"></div>
+        <h1>PhysProof · Argon 3D</h1>
+        <span class="argon-brand-badge">WASM + WebGL2 · 001–1062</span>
+        <nav class="pp-scale-switcher" aria-label="PhysProof Monograph & Observatory">
+          <a href="/" title="PhysProof Exhibition Monograph">Monograph</a>
+          <a href="/papers" title="Flagship Papers & Archive">Papers</a>
+          <a href="/live" title="1,062-Session Playback">Live</a>
+          <a href="/explore" title="Module & Theorem Index">Index</a>
+          <a href="/atlas" title="2D Polar Proof Atlas">2D Atlas</a>
+          <a href="/argon" aria-current="page" title="3D Formal Verification Cosmos">3D Argon</a>
+        </nav>
+      </div>
+
+      <div class="argon-controls-row">
+        <div class="argon-ctrl-group" role="group" aria-label="3D Spatial Geometry">
+          <span class="argon-ctrl-lbl">3D Geometry</span>
+          <button class="argon-ctrl-btn active" data-geom="cosmos" title="3D Spherical/Harmonic Proof Cosmos + Citadel Crown">Cosmos</button>
+          <button class="argon-ctrl-btn" data-geom="strata" title="3D Stratigraphic Towers (Altitude = axiom trust tier: kernel-pure, L2–L5, compiler-trusted, sorry, then no census evidence; dependency depth adds up to about one and a half tiers)">Strata Towers</button>
+          <button class="argon-ctrl-btn" data-geom="nebula" title="3D Module & Dependency Force Nebula">Nebula</button>
+          <button class="argon-ctrl-btn" data-geom="bridge" title="Dual-Layer Bridge: Lower Atlas ↔ Upper Dependency Graph">Dual Bridge</button>
+        </div>
+
+        <div class="argon-ctrl-group" role="group" aria-label="3D Shader Lens">
+          <span class="argon-ctrl-lbl">Lens</span>
+          <button class="argon-ctrl-btn active" data-lens="honesty">Honesty</button>
+          <button class="argon-ctrl-btn" data-lens="trust">Axiom Trust</button>
+          <button class="argon-ctrl-btn" data-lens="empirical">Empirical</button>
+          <button class="argon-ctrl-btn" data-lens="frontier">Frontier Heat</button>
+          <button class="argon-ctrl-btn" data-lens="pillars">Continents</button>
+          <button class="argon-ctrl-btn" data-lens="timelapse">Time-Lapse</button>
+        </div>
+
+        <input id="argon-global-search" type="search" placeholder="Find theorem, module, sorry, or concept…" autocomplete="off"/>
+
+        <div class="argon-ctrl-group">
+          <button class="argon-ctrl-btn active" data-action="toggle-orbit" title="Toggle 3D Orbital Rotation">⟳ Orbit</button>
+          <button class="argon-ctrl-btn" id="argon-pause-btn" data-action="toggle-pause" title="Pause / Resume 60fps Physics & Orbit (Space)">⏸ Pause</button>
+          <button class="argon-ctrl-btn" data-action="simulate-global-cascade" title="Simulate Proof Unlock Cascade Wavefront">🌊 Cascade</button>
+          <button class="argon-ctrl-btn" id="argon-zen-btn" data-action="toggle-zen" title="Focus 3D Cosmos — Toggle Side Docks (F)">⛶ Focus 3D</button>
+          <button class="argon-ctrl-btn" data-action="reset-camera" title="Reset 3D Camera">🎯 Reset</button>
+          <a class="argon-ctrl-btn" href="/papers/yang-mills-frontier" title="Read Constructive Yang-Mills Flagship Paper">◈ Yang–Mills ↗</a>
+          <a class="argon-ctrl-btn" href="/explore" title="Open Swiss Module Explorer">Explorer ↗</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive Header Stats Bar -->
+    <div id="argon-header-stats" role="navigation" aria-label="Interactive Header Stats Lenses"></div>
+  </header>
+
+  <!-- Active Spatial Filter Chip -->
+  <div id="argon-active-filter-chip" hidden></div>
+
+  <!-- Floating Dock Restore Buttons (shown when a side dock is collapsed) -->
+  <button id="argon-restore-left" class="argon-dock-restore-btn restore-left" data-action="toggle-left-dock" hidden title="Expand Live Cognitive Activity Stream ([)">⚡ Live Activity ▶</button>
+  <button id="argon-restore-right" class="argon-dock-restore-btn restore-right" data-action="toggle-right-dock" hidden title="Expand Node Inspector, Lean 4 Code & Studios (])">◀ Studio &amp; Code</button>
+
+  <!-- 3D Viewport Navigation Hint -->
+  <div id="argon-3d-nav-hint">Drag: Orbit · Shift+Drag: Pan · Scroll: Zoom · Click Node: Inspect · [F] Focus 3D · [Space] Pause</div>
+
+  <!-- Time-Lapse Scrubber Bar -->
+  <div id="argon-timelapse-bar" hidden>
+    <button class="argon-mini-btn" id="argon-timelapse-play">▶ Play Growth</button>
+    <input id="argon-timelapse-slider" type="range" min="1" max="1" value="1"/>
+    <span id="argon-timelapse-label">—</span>
+  </div>
+
+  <!-- Left Dock: Live Cognitive Activity & Emission Stream -->
+  <aside id="argon-left-dock" aria-label="Live Cognitive Activity Stream">
+    <div class="argon-dock-header">
+      <div class="argon-dock-title">
+        <span class="argon-live-dot"></span>
+        <span>LIVE COGNITIVE EMISSIONS</span>
+      </div>
+      <div style="display:flex;gap:4px;align-items:center">
+        <button class="argon-mini-btn active" data-action="toggle-auto-emit" title="Automatically project live activity pulses onto 3D nodes">⚡ Auto</button>
+        <button class="argon-mini-btn" data-action="toggle-left-dock" title="Collapse Live Activity Dock ([)">◀</button>
+      </div>
+    </div>
+    <div id="argon-events-list"></div>
+  </aside>
+
+  <!-- Split-Screen In-App Paper Reader Modal -->
+  <section id="argon-paper-reader-modal" hidden aria-label="Split-Screen Paper Reader">
+    <div class="argon-reader-header">
+      <span id="argon-reader-title">Companion Paper Reader</span>
+      <button class="argon-mini-btn" id="argon-reader-close">✕ Close Reader</button>
+    </div>
+    <div id="argon-reader-anchors"></div>
+    <iframe id="argon-reader-iframe" title="PhysProof Paper Reader"></iframe>
+  </section>
+
+  <!-- Right Studio: Inspector | Live Lean 4 Source | Papers (28) | Glossary (631) | Stats Ledger -->
+  <aside id="argon-right-dock" aria-label="3D Node Inspector, Lean 4 Source, Papers and Glossary Studio">
+    <nav class="argon-studio-tabs" role="tablist">
+      <button class="argon-tab-btn active" data-right-tab="inspector">Inspector</button>
+      <button class="argon-tab-btn" data-right-tab="source">Lean 4 Code</button>
+      <button class="argon-tab-btn" data-right-tab="papers">Papers (28)</button>
+      <button class="argon-tab-btn" data-right-tab="glossary">Glossary (631)</button>
+      <button class="argon-tab-btn" data-right-tab="stats">Ledger</button>
+      <button class="argon-tab-btn argon-tab-collapse" data-action="toggle-right-dock" title="Collapse Studio Dock (])">▶</button>
+    </nav>
+
+    <div id="argon-pane-inspector" class="argon-studio-pane"></div>
+
+    <div id="argon-pane-source" class="argon-studio-pane" hidden>
+      <div class="argon-source-topbar">
+        <code id="argon-source-filepath">PhysProof/Algebra/LieGroup/CompactSimple.lean:1</code>
+        <span id="argon-source-live-badge" class="argon-badge badge-ok">LIVE</span>
+      </div>
+      <div id="argon-source-code"></div>
+    </div>
+
+    <div id="argon-pane-papers" class="argon-studio-pane" hidden></div>
+    <div id="argon-pane-glossary" class="argon-studio-pane" hidden></div>
+    <div id="argon-pane-stats" class="argon-studio-pane" hidden></div>
+  </aside>
+
+  <!-- Mobile / Tablet Quick-Switch Bar (visible <= 900px) -->
+  <nav id="argon-mobile-dock-bar" aria-label="Mobile View Switcher">
+    <button class="argon-mob-btn active" data-mob-view="3d">🌌 3D Cosmos</button>
+    <button class="argon-mob-btn" data-mob-view="left">⚡ Live Feed</button>
+    <button class="argon-mob-btn" data-mob-view="inspector">🔍 Inspect</button>
+    <button class="argon-mob-btn" data-mob-view="source">⚙️ Lean 4</button>
+    <button class="argon-mob-btn" data-mob-view="papers">📜 Papers</button>
+    <button class="argon-mob-btn" data-mob-view="glossary">📖 Glossary</button>
+    <button class="argon-mob-btn" data-mob-view="stats">📊 Stats</button>
+  </nav>
+
+  <!-- Bottom Live Telemetry & Emission Banner -->
+  <footer id="argon-bottom-bar">
+    <div id="argon-live-emission-banner">
+      <span class="argon-ev-pill">ARGON 3D</span>
+      <span class="argon-banner-msg">Click any 3D declaration sphere or Milestone Citadel to inspect its Lean 4 proof, Premises, Papers, and unlock cascade.</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;font-family:var(--font-mono);font-size:11px;color:var(--fg-dim);white-space:nowrap">
+      <a href="/" style="color:var(--fg-dim);text-decoration:none">Monograph</a>
+      <span>·</span>
+      <a href="/explore" style="color:var(--emerald);text-decoration:none">Index &amp; Graph</a>
+      <span>·</span>
+      <a href="/atlas" style="color:var(--cyan);text-decoration:none">2D Atlas</a>
+      <span>·</span>
+      <a href="/papers" style="color:var(--gold);text-decoration:none">Papers</a>
+      <span>·</span>
+      <a href="/journal" style="color:var(--teal);text-decoration:none">Journal</a>
+      <span>·</span>
+      <a href="/live" style="color:var(--violet);text-decoration:none">Live Replay</a>
+    </div>
+  </footer>
+
+  
+  <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js" integrity="sha384-eEu5CTj3qGvu9PdJuS+YlkNi7d2XxQROAFYOr59zgObtlcux1ae1Il3u7jvdCSWu" crossorigin="anonymous"></script>
+  <script src="/vendor/static-api-shim.js"></script>
+  <script src="/vendor/argon.js" defer></script>
+</body>
+</html>

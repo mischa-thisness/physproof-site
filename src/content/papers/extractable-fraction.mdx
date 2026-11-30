@@ -1,0 +1,64 @@
+---
+order: 4
+number: "04"
+title: "The Extractable Fraction, Compiled"
+subtitle: "Max Tegmark’s Vericoding Program, a 25-Claim Lean Audit, and the 1-in-5 Specification Failure Rate"
+abstract: "Compiles Max Tegmark's September 2026 IPAM interpretability lecture into 25 register-sorted claims in Lean 4 (tegmark_claims_audit, closed by decide), proves six underlying interpretability & relativity theorems pure-kernel, and measures the uncertified spec-failure rate on PhysProof itself (123/680 ≈ 18% beside external vericoding's 24%)."
+sessions: "902 (V1.0)"
+legacySlug: "extractable-fraction"
+epistemicVerdict: "pure"
+verdictLabel: "0 axioms · 25 claims decided"
+anchorModules:
+  - module: "PhysProof.Foundations.Metatheory.TegmarkIPAM"
+    file: "PhysProof/Foundations/Metatheory/TegmarkIPAM.lean"
+    note: "25-claim seven-verdict register sort (tegmark_claims_audit) & 3 permanent sorrys"
+  - module: "PhysProof.Validation.VericodingTest"
+    file: "PhysProof/Validation/VericodingTest.lean"
+    note: "39 exact-count measurements: extractable fraction 557/657 (0.848) & 18% spec failure"
+  - module: "PhysProof.Foundations.Metatheory.Lean4LeanAdapter"
+    file: "PhysProof/Foundations/Metatheory/Lean4LeanAdapter.lean"
+    note: "Small-kernel trust boundary and adapter interface"
+  - module: "PhysProof.Foundations.Metatheory.Soundness"
+    file: "PhysProof/Foundations/Metatheory/Soundness.lean"
+    note: "Metatheoretic soundness boundary of formal specifications"
+debtSummary:
+  anchors: 9
+  closure: 29
+  axioms: 0
+  sorrys: 3
+tags: ["Tegmark IPAM 2026", "Vericoding", "Interpretability", "Formal Specs"]
+---
+
+## 1. The Vericoding Program & the 25-Claim Register
+
+At the IPAM *Foundations of Interpretability* workshop (1 September 2026), Max Tegmark outlined an ambitious safety pipeline: let an untrusted neural network learn a task, extract the learned mechanism into explicit code, and shrink the trusted computing base to two things—**the specification** and **a 300-line proof checker**.
+
+Two days later (**Session 902, 2026-09-03**), *PhysProof-early* compiled all twenty-five claims of the lecture inside [`PhysProof/Foundations/Metatheory/TegmarkIPAM.lean`](/explore?module=PhysProof/Foundations/Metatheory/TegmarkIPAM.lean), auditing them into seven verdicts via `tegmark_claims_audit` (`decide`): **7 `provenInHouse` · 2 `correctedInHouse` · 3 `empiricallyAnchored` · 2 `partialAnalogy` · 1 `selfApplied` · 3 `permanentGap` · 7 `outOfScope`**.
+
+## 2. Six In-House Pure-Kernel Acts Behind the Lecture
+
+Rather than merely critiquing the talk in prose, Session 902 formalized the underlying mathematics across six axiom-free modules (`assert_no_sorry`, `assert_pure_kernel`, zero `native_decide`):
+
+| Interpretability Act | Formal Module | Core Kernel-Checked Theorem |
+| --- | --- | --- |
+| **The Clock Is a Character** | `ClockRepresentation.lean` | Modular addition learned as a circle is an injective character `ZMod.toCircle`; a torus forgets magnitude (`circles_forget_magnitude`), forcing a helix coordinate (`helix_injective`). |
+| **Starvation Is Counting** | `StarvationBound.lean` | Any learner surjective from $k$ bits onto a hypothesis class satisfies $|H| \le 2^k$ (`identification_lower_bound`); the Goldilocks window is nonempty for every $n \ge 2$. |
+| **Modularity Signature** | `ModularitySignature.lean` | AI Feynman’s additive-separability Hessian test is both sound and complete (`separable_iff`), as is the multiplicative criterion on the positive quadrant. |
+| **Simplicity as Scalarization** | `ParetoMDL.lean` | Every MDL minimizer is Pareto-optimal for every positive weight (`weighted_mdl_minimizer_pareto`); the converse fails on non-convex frontiers. |
+| **Hidden Horizon Symmetry** | `HiddenSymmetry.lean` | Exact Gullstrand–Painlevé pullback $J^\top g_S J = g_{\mathrm{GP}}$ for $r > 2M$ (`gp_pullback`), flat constant-time slice (`gp_slice_flat`), and horizon regularity. |
+| **Verification Asymmetry** | `VerificationAsymmetry.lean` | Step-bounded certificate checking is computable (`certificate_check_computable`), unbounded search is not, and exported-program equivalence is undecidable by Rice (`export_equivalence_undecidable`). |
+
+<div class="sidenote-box">
+  <strong>Core Theorem in One Sentence</strong>
+  <em>The checker certifies the proof. Nothing certifies the spec.</em>
+</div>
+
+## 3. Measuring the Uncertified Remainder (`VericodingTest.lean`)
+
+Using PhysProof itself at commit `2a36cb2d5` (`657` kernel-accepted headline closures = `557` genuine + `21` specified + `79` axiom-discharged, with `3` vacuous + `13` warrant-empty + `7` inhabitation-only held out), [`VericodingTest.lean`](/explore?module=PhysProof/Validation/VericodingTest.lean) measures the exact gap left out by the 300-line checker:
+
+$$\text{Extractable Fraction} = \frac{557}{657} \approx 0.848, \qquad \text{Spec-Failure Rate} = \frac{123}{680} \approx 18\%$$
+
+Placed beside the independent vericoding benchmark audit’s **24%** defective-spec rate ($9\% + 15\%$, `vericoding_success_spec_defect_rate`), two independent corpora converge on the same empirical law (`spec_failure_is_not_negligible`): **trusting a sound proof checker without auditing the specification over-counts real guarantees by roughly one theorem in five.**
+
+Three structural limits are preserved explicitly as policy-protected permanent sorrys (`TegmarkIPAM.lean`): `extractable_denominator_unmeasurable`, `asymptotic_internal_transparency_open`, and `deploy_tools_not_minds_is_ought`.

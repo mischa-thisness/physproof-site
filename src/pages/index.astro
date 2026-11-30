@@ -1,0 +1,382 @@
+---
+import MonographLayout from '../layouts/MonographLayout.astro';
+import { getLedger } from '../lib/ledger';
+
+const ledger = getLedger();
+const { headline, epistemic, empirical, landmarks, dead_ends, corpus } = ledger;
+
+const flagshipShelf = [
+  { num: '01', slug: 'participatory-proof', title: 'The Participatory Proof', topic: 'AWARENESS A1–A4', verdict: 'axiom', tag: '10 axioms · 6 sorrys' },
+  { num: '02', slug: 'yang-mills-frontier', title: 'Constructive Yang–Mills & Mass Gap', topic: 'Lattice QFT & 3×3 Vault', verdict: 'axiom', tag: 'Axiom-discharged frontier' },
+  { num: '03', slug: 'proof-indigestion', title: 'Proof Indigestion & Honest Count', topic: 'Epistemic Governance', verdict: 'pure', tag: '6-bucket framework' },
+  { num: '04', slug: 'extractable-fraction', title: 'The Extractable Fraction', topic: 'Vericoding & Signal', verdict: 'pure', tag: 'Kernel audit methodology' },
+  { num: '05', slug: 'polynomial-haystack', title: 'The Polynomial Haystack', topic: 'P vs NP & Physical Search', verdict: 'pure', tag: 'Complexity barriers' },
+  { num: '06', slug: 'executable-alphabet', title: 'The Executable Alphabet', topic: 'Language of Thought', verdict: 'pure', tag: 'Formal syntax & agency' },
+  { num: '07', slug: 'validation-as-proof', title: 'Validation as Proof', topic: 'Empirical Constellation', verdict: 'pure', tag: '0 axioms · 0 sorrys' },
+  { num: '08', slug: 'it-from-bit', title: 'It from Bit in Lean 4', topic: 'Wheeler’s Thesis & Gaps', verdict: 'perm', tag: 'Sheaf of Sorries' },
+];
+
+const eraTeasers = [
+  { num: 'I', slug: '01-genesis', span: '001–100', title: 'Genesis & First Hundred' },
+  { num: 'II', slug: '02-overreach', span: '101–200', title: 'Overreach & Correction' },
+  { num: 'III', slug: '03-roadmap', span: '201–300', title: 'Rewriting the Roadmap' },
+  { num: 'IV', slug: '04-operators', span: '301–400', title: 'Unbounded Operators' },
+  { num: 'V', slug: '05-honest-count', span: '401–500', title: 'Birth of Honest Count' },
+  { num: 'VI', slug: '06-walls', span: '501–600', title: 'Learning to Wait at Walls' },
+  { num: 'VII', slug: '07-lucidity', span: '601–700', title: 'Self-Audit & Lucidity' },
+  { num: 'VIII', slug: '08-in-house', span: '701–800', title: 'Building In-House' },
+  { num: 'IX', slug: '09-synthesis', span: '801–1062', title: 'Synthesis & Archival' },
+];
+
+const totalTrack = epistemic.genuine + epistemic.axiom_discharged + epistemic.specified + epistemic.open_sorrys + epistemic.permanent_admissions;
+const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%`;
+---
+
+<MonographLayout
+  title="PhysProof (001–1062) — Formal Mathematical Physics Monograph & Exhibition"
+  activeNav="home"
+>
+  <!-- Archival Framing Strip -->
+  <div class="border-b border-[var(--rule)] bg-[var(--surface)]/75">
+    <div class="swiss-wrap py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono-coord text-[11px] text-[var(--ink-2)]">
+      <div class="flex items-center gap-2.5">
+        <span class="inline-block w-2 h-2 bg-[var(--accent)]"></span>
+        <span>EXHIBITION EDITION · ARCHIVED CORPUS <strong class="text-[var(--ink)]">{corpus.name}</strong> · SESSIONS 001–{corpus.final_session.toLocaleString()}</span>
+      </div>
+      <a
+        href={corpus.public_lean_repo}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="text-[var(--cobalt)] hover:text-[var(--accent)] no-underline font-semibold"
+      >
+        Public Pure Lean Library → github.com/mischa-thisness/PhysProof ↗
+      </a>
+    </div>
+  </div>
+
+  <!-- Hero Section -->
+  <section class="border-b border-[var(--rule)]">
+    <div class="swiss-wrap py-16 md:py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 items-end">
+      <div class="lg:col-span-8 space-y-6">
+        <div class="swiss-kicker flex items-center gap-3">
+          <span>MONOGRAPH NO. 01</span>
+          <span class="text-[var(--rule-strong)]">/</span>
+          <span>{corpus.lean_toolchain}</span>
+          <span class="text-[var(--rule-strong)]">/</span>
+          <span>SNAPSHOT {corpus.snapshot_date}</span>
+        </div>
+
+        <h1 class="font-serif-editorial text-4xl sm:text-5xl md:text-6xl font-semibold tracking-tight leading-[1.06] text-[var(--ink)] m-0">
+          What survives when physics is asked to pass the Lean 4 kernel.
+        </h1>
+
+        <p class="font-serif-editorial text-xl md:text-2xl text-[var(--ink-2)] leading-relaxed max-w-2xl m-0">
+          Over 1,062 autonomous and human-guided proving sessions, <em class="text-[var(--ink)]">PhysProof-early</em> built
+          1,367 Lean modules spanning constructive Yang–Mills, unbounded spectral theory, Wheeler’s <em>It from Bit</em>,
+          and 376 experimental benchmarks—while recording every axiom, open sorry, and kernel-refuted dead end in public.
+        </p>
+
+        <div class="flex flex-wrap gap-3 pt-2">
+          <a
+            href="/papers"
+            class="px-5 py-2.5 bg-[var(--ink)] text-[var(--ground)] text-sm font-medium no-underline hover:bg-[var(--accent)] hover:text-white transition-colors"
+          >
+            Read Flagship Papers (08)
+          </a>
+          <a
+            href="/explore"
+            class="px-5 py-2.5 border border-[var(--rule-strong)] text-[var(--ink)] text-sm font-medium no-underline hover:border-[var(--ink)] transition-colors"
+          >
+            Explore 1,367 Lean Modules
+          </a>
+          <a
+            href="/live"
+            class="px-5 py-2.5 border border-[var(--rule)] text-[var(--ink-2)] text-sm font-medium no-underline hover:text-[var(--ink)] hover:border-[var(--rule-strong)] transition-colors"
+          >
+            Replay 1,062 Sessions →
+          </a>
+        </div>
+      </div>
+
+      <!-- Right Column: Architectural Coordinate Plate -->
+      <div class="lg:col-span-4 border border-[var(--rule)] bg-[var(--surface-elevated)] p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-[var(--rule)] pb-2.5">
+          <span class="swiss-kicker">OBSERVATORY SCALES</span>
+          <span class="font-mono-coord text-[11px] text-[var(--accent)]">3 MODES</span>
+        </div>
+        <div class="space-y-2.5 text-sm">
+          <a href="/explore" class="flex items-center justify-between py-2 border-b border-[var(--rule)] no-underline text-[var(--ink)] hover:text-[var(--accent)] group">
+            <div>
+              <div class="font-semibold">Module &amp; Theorem Explorer</div>
+              <div class="text-xs text-[var(--ink-3)] font-mono-coord">1,367 files · Static Lean Drawer</div>
+            </div>
+            <span class="font-mono-coord text-xs text-[var(--ink-3)] group-hover:text-[var(--accent)]">01 →</span>
+          </a>
+          <a href="/atlas" class="flex items-center justify-between py-2 border-b border-[var(--rule)] no-underline text-[var(--ink)] hover:text-[var(--accent)] group">
+            <div>
+              <div class="font-semibold">2D Proof Atlas</div>
+              <div class="text-xs text-[var(--ink-3)] font-mono-coord">{headline.atlas_nodes.toLocaleString()} nodes · {headline.atlas_edges.toLocaleString()} edges</div>
+            </div>
+            <span class="font-mono-coord text-xs text-[var(--ink-3)] group-hover:text-[var(--accent)]">02 →</span>
+          </a>
+          <a href="/argon" class="flex items-center justify-between py-2 no-underline text-[var(--ink)] hover:text-[var(--accent)] group">
+            <div>
+              <div class="font-semibold">3D Argon Cosmos</div>
+              <div class="text-xs text-[var(--ink-3)] font-mono-coord">WebGL2 + WASM · Zero-KV Static</div>
+            </div>
+            <span class="font-mono-coord text-xs text-[var(--ink-3)] group-hover:text-[var(--accent)]">03 →</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FIG. 01: THE HONEST LEDGER -->
+  <section class="border-b border-[var(--rule)]">
+    <div class="swiss-wrap py-16 space-y-8">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="space-y-1.5">
+          <div class="swiss-kicker">FIG. 01 · VERIFIED SNAPSHOT TELEMETRY</div>
+          <h2 class="font-serif-editorial text-3xl md:text-4xl font-semibold m-0">The Honest Ledger</h2>
+        </div>
+        <p class="text-sm text-[var(--ink-2)] max-w-md m-0">
+          Every figure below is extracted directly from <code class="font-mono-coord text-xs">PhysProof-early</code>
+          audit ledgers. Sorry-free does not mean axiom-free; open debt and permanent admissions are always displayed alongside closed proofs.
+        </p>
+      </div>
+
+      <!-- 4-Column Hairline KPI Strip -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 border-t border-l border-[var(--rule)]">
+        <div class="p-6 border-r border-b border-[var(--rule)] bg-[var(--surface-elevated)] space-y-2">
+          <div class="swiss-kicker">KERNEL PURITY</div>
+          <div class="font-mono-coord text-3xl md:text-4xl font-bold text-[var(--emerald)]">{headline.purity_pct}%</div>
+          <div class="text-xs text-[var(--ink-2)] tabular">
+            {headline.declarations_pure.toLocaleString()} pure / {headline.declarations_scanned.toLocaleString()} scanned declarations
+          </div>
+        </div>
+        <div class="p-6 border-r border-b border-[var(--rule)] bg-[var(--surface-elevated)] space-y-2">
+          <div class="swiss-kicker">FORMAL MODULES</div>
+          <div class="font-mono-coord text-3xl md:text-4xl font-bold text-[var(--ink)]">{headline.modules.toLocaleString()}</div>
+          <div class="text-xs text-[var(--ink-2)] tabular">
+            {headline.import_edges.toLocaleString()} import edges · {epistemic.files_clean.toLocaleString()}/{epistemic.files_audited.toLocaleString()} clean audit (avg {epistemic.integrity_avg})
+          </div>
+        </div>
+        <div class="p-6 border-r border-b border-[var(--rule)] bg-[var(--surface-elevated)] space-y-2">
+          <div class="swiss-kicker">HEADLINE MILESTONES</div>
+          <div class="font-mono-coord text-3xl md:text-4xl font-bold text-[var(--ink)]">{epistemic.done_total}</div>
+          <div class="text-xs text-[var(--ink-2)] tabular">
+            {epistemic.genuine} genuine · {epistemic.axiom_discharged} axiom-discharged · {epistemic.specified} specified
+          </div>
+        </div>
+        <div class="p-6 border-r border-b border-[var(--rule)] bg-[var(--surface-elevated)] space-y-2">
+          <div class="swiss-kicker">EMPIRICAL BENCHMARKS</div>
+          <div class="font-mono-coord text-3xl md:text-4xl font-bold text-[var(--cobalt)]">{empirical.pass_rate_pct}%</div>
+          <div class="text-xs text-[var(--ink-2)] tabular">
+            {empirical.pass_count}/{empirical.total_experiments} pass · {empirical.unique_labs} labs ({empirical.year_span})
+          </div>
+        </div>
+      </div>
+
+      <!-- Epistemic Bar + Explicit Debt Disclosure -->
+      <div class="border border-[var(--rule)] bg-[var(--surface-elevated)] p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="swiss-kicker">EPISTEMIC PROPORTIONS &amp; UNDISGUISED DEBT</span>
+          <span class="font-mono-coord text-xs text-[var(--ink-3)]">0 CRITICAL / 0 HIGH RIGOR FINDINGS · {epistemic.axiom_carriers} AXIOM CARRIERS</span>
+        </div>
+
+        <div class="h-3 w-full flex overflow-hidden border border-[var(--rule)] bg-[var(--surface)]" role="img" aria-label="Epistemic breakdown bar">
+          <div style={`width:${pct(epistemic.genuine)};background:var(--emerald)`} title={`Genuine kernel proofs: ${epistemic.genuine}`}></div>
+          <div style={`width:${pct(epistemic.axiom_discharged)};background:var(--cobalt)`} title={`Axiom-discharged: ${epistemic.axiom_discharged}`}></div>
+          <div style={`width:${pct(epistemic.specified)};background:var(--ink-3)`} title={`Specified interfaces: ${epistemic.specified}`}></div>
+          <div style={`width:${pct(epistemic.permanent_admissions)};background:var(--amber)`} title={`Permanent-by-design admissions: ${epistemic.permanent_admissions}`}></div>
+          <div style={`width:${pct(epistemic.open_sorrys)};background:var(--accent)`} title={`Open sorrys: ${epistemic.open_sorrys}`}></div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-4 pt-1 font-mono-coord text-xs">
+          <div>
+            <div class="text-[var(--ink-3)] text-[10px]">GENUINE</div>
+            <div class="text-base font-bold text-[var(--emerald)]">{epistemic.genuine}</div>
+          </div>
+          <div>
+            <div class="text-[var(--ink-3)] text-[10px]">AXIOM-BACKED</div>
+            <div class="text-base font-bold text-[var(--cobalt)]">{epistemic.axiom_discharged}</div>
+          </div>
+          <div>
+            <div class="text-[var(--ink-3)] text-[10px]">SPECIFIED</div>
+            <div class="text-base font-bold text-[var(--ink)]">{epistemic.specified}</div>
+          </div>
+          <div>
+            <div class="text-[var(--ink-3)] text-[10px]">OPEN SORRYS</div>
+            <div class="text-base font-bold text-[var(--accent)]">{epistemic.open_sorrys}</div>
+          </div>
+          <div>
+            <div class="text-[var(--ink-3)] text-[10px]">PERMANENT</div>
+            <div class="text-base font-bold text-[var(--amber)]">{epistemic.permanent_admissions}</div>
+          </div>
+          <div>
+            <div class="text-[var(--ink-3)] text-[10px]">VACUOUS</div>
+            <div class="text-base font-bold text-[var(--ink-2)]">{epistemic.vacuous}</div>
+          </div>
+          <div>
+            <div class="text-[var(--ink-3)] text-[10px]">INHABITATION</div>
+            <div class="text-base font-bold text-[var(--ink-2)]">{epistemic.inhabitation_only}</div>
+          </div>
+          <div>
+            <div class="text-[var(--ink-3)] text-[10px]">SORRY-TRANS.</div>
+            <div class="text-base font-bold text-[var(--ink-2)]">{epistemic.sorry_transitive}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FIG. 02: FLAGSHIP PAPERS SHELF -->
+  <section class="border-b border-[var(--rule)]">
+    <div class="swiss-wrap py-16 space-y-8">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="space-y-1.5">
+          <div class="swiss-kicker">FIG. 02 · DISTILLED RESEARCH MONOGRAPHS</div>
+          <h2 class="font-serif-editorial text-3xl md:text-4xl font-semibold m-0">Eight Flagship Papers</h2>
+        </div>
+        <div class="flex items-center gap-4 text-sm">
+          <a href="/papers" class="text-[var(--ink)] font-semibold hover:text-[var(--accent)] no-underline">All Flagship Papers →</a>
+          <a href="/papers/archive" class="text-[var(--ink-3)] hover:text-[var(--ink)] no-underline font-mono-coord text-xs">Legacy 30-Paper Archive</a>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 border-t border-l border-[var(--rule)]">
+        {flagshipShelf.map((p) => (
+          <a
+            href={`/papers/${p.slug}`}
+            class="p-6 border-r border-b border-[var(--rule)] bg-[var(--surface-elevated)] hover:bg-[var(--surface)] transition-colors no-underline text-inherit flex flex-col justify-between gap-6 group"
+          >
+            <div class="space-y-3">
+              <div class="flex items-center justify-between font-mono-coord text-[11px] text-[var(--ink-3)]">
+                <span>PAPER {p.num}</span>
+                <span class="group-hover:text-[var(--accent)] transition-colors">READ →</span>
+              </div>
+              <h3 class="font-serif-editorial text-xl font-semibold leading-snug text-[var(--ink)] m-0">
+                {p.title}
+              </h3>
+              <p class="text-xs text-[var(--ink-2)] m-0">{p.topic}</p>
+            </div>
+            <div class="pt-3 border-t border-[var(--rule)] flex items-center justify-between">
+              <span
+                class:list={[
+                  'verdict-chip',
+                  p.verdict === 'pure' && 'verdict-pure',
+                  p.verdict === 'axiom' && 'verdict-axiom',
+                  p.verdict === 'perm' && 'verdict-perm',
+                ]}
+              >
+                {p.tag}
+              </span>
+            </div>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- FIG. 03: LANDMARKS & KERNEL-REFUTED DEAD ENDS -->
+  <section class="border-b border-[var(--rule)] bg-[var(--surface)]/45">
+    <div class="swiss-wrap py-16 grid grid-cols-1 lg:grid-cols-12 gap-10">
+      <!-- Verified Landmarks -->
+      <div class="lg:col-span-6 space-y-5">
+        <div class="space-y-1">
+          <div class="swiss-kicker">FIG. 03A · VERIFIED LANDMARKS WITH EXPLICIT LIMITS</div>
+          <h2 class="font-serif-editorial text-2xl md:text-3xl font-semibold m-0">What Held Up</h2>
+        </div>
+        <div class="border-t border-[var(--rule)] divide-y divide-[var(--rule)]">
+          {landmarks.slice(0, 5).map((lm) => {
+            const debtCount = Object.keys(lm.assumption_categories || {}).length;
+            return (
+              <div class="py-4 space-y-1.5">
+                <div class="flex items-baseline justify-between gap-2">
+                  <a
+                    href={`/explore?module=${encodeURIComponent(lm.declaration.file)}&line=${lm.declaration.line}`}
+                    class="font-semibold text-[var(--ink)] hover:text-[var(--accent)] no-underline"
+                  >
+                    {lm.label}
+                  </a>
+                  <span class={`verdict-chip ${debtCount === 0 ? 'verdict-pure' : 'verdict-axiom'}`}>
+                    {debtCount === 0 ? 'Pure kernel' : `${debtCount} axioms`}
+                  </span>
+                </div>
+                <p class="text-sm text-[var(--ink-2)] m-0 leading-relaxed">{lm.summary}</p>
+                <p class="text-xs text-[var(--ink-3)] m-0 leading-relaxed">
+                  <strong class="text-[var(--ink-2)]">Limit:</strong> {lm.limits}
+                </p>
+                <div class="font-mono-coord text-[11px] text-[var(--cobalt)] pt-0.5 truncate">
+                  {lm.declaration.file}:{lm.declaration.line}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <!-- Kernel-Refuted Dead Ends -->
+      <div class="lg:col-span-6 space-y-5">
+        <div class="space-y-1">
+          <div class="swiss-kicker">FIG. 03B · KERNEL-REFUTED DEAD ENDS</div>
+          <h2 class="font-serif-editorial text-2xl md:text-3xl font-semibold m-0">What Lean Proved False</h2>
+        </div>
+        <div class="border-t border-[var(--rule)] divide-y divide-[var(--rule)]">
+          {dead_ends.slice(0, 5).map((de) => (
+            <div class="py-4 space-y-1.5">
+              <div class="flex items-baseline justify-between gap-2">
+                <a
+                  href={`/explore?module=${encodeURIComponent(de.witness.file)}&line=${de.witness.line}`}
+                  class="font-semibold text-[var(--ink)] hover:text-[var(--accent)] no-underline"
+                >
+                  {de.label}
+                </a>
+                <span class="verdict-chip verdict-open">
+                  {de.session ? `s${de.session} · ` : ''}{de.status.replace('_', ' ')}
+                </span>
+              </div>
+              <p class="text-sm text-[var(--ink-2)] m-0 leading-relaxed">{de.lesson}</p>
+              <div class="font-mono-coord text-[11px] text-[var(--ink-3)] pt-0.5 truncate">
+                Witness: {de.witness.name} ({de.witness.file}:{de.witness.line})
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FIG. 04: THE NINE ERAS -->
+  <section>
+    <div class="swiss-wrap py-16 space-y-8">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="space-y-1.5">
+          <div class="swiss-kicker">FIG. 04 · THE RESEARCH CHRONICLE</div>
+          <h2 class="font-serif-editorial text-3xl md:text-4xl font-semibold m-0">Nine Eras Across 1,062 Sessions</h2>
+        </div>
+        <div class="flex items-center gap-4 text-sm">
+          <a href="/journal" class="text-[var(--ink)] font-semibold hover:text-[var(--accent)] no-underline">Read Era Chapters →</a>
+          <a href="/live" class="text-[var(--cobalt)] hover:text-[var(--accent)] no-underline font-mono-coord text-xs">Open Playback Scrubber</a>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 border-t border-l border-[var(--rule)]">
+        {eraTeasers.map((era) => (
+          <a
+            href={`/journal/${era.slug}`}
+            class="p-5 border-r border-b border-[var(--rule)] bg-[var(--surface-elevated)] hover:bg-[var(--surface)] transition-colors no-underline text-inherit flex items-baseline justify-between gap-4 group"
+          >
+            <div>
+              <div class="font-mono-coord text-[11px] text-[var(--ink-3)] mb-1">ERA {era.num} · SESSIONS {era.span}</div>
+              <div class="font-serif-editorial text-lg font-semibold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">
+                {era.title}
+              </div>
+            </div>
+            <span class="font-mono-coord text-xs text-[var(--ink-3)] group-hover:text-[var(--accent)]">→</span>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+</MonographLayout>

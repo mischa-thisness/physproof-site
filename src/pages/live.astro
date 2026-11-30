@@ -1,0 +1,28 @@
+---
+import MonographLayout from '../layouts/MonographLayout.astro';
+import LiveReplayApp from '../components/LiveReplayApp.tsx';
+---
+
+<MonographLayout
+  title="1,062-Session Playback — PhysProof Monograph"
+  description="Interactive static-JSON playback scrubber across all 1,062 formal verification sessions of PhysProof-early, with synchronized growth curves, milestones, and archived telemetry."
+  activeNav="live"
+>
+  <section class="border-b border-[var(--rule)] bg-[var(--surface)]/50">
+    <div class="swiss-wrap py-10 space-y-2">
+      <div class="swiss-kicker">SECTION 03 · STATIC ARCHIVE PLAYBACK (ZERO RUNTIME DB)</div>
+      <h1 class="font-serif-editorial text-3xl md:text-4xl font-semibold m-0">
+        1,062-Session Playback Scrubber
+      </h1>
+      <p class="text-sm md:text-base text-[var(--ink-2)] max-w-2xl m-0">
+        Scrub or replay the complete trajectory of <code class="font-mono-coord text-xs">PhysProof-early</code> from
+        Session 1 to Session 1,062—watching closed proofs rise, open sorrys confront genuine walls, and honest audits reset
+        inflated counts.
+      </p>
+    </div>
+  </section>
+
+  <section class="swiss-wrap py-8">
+    <LiveReplayApp client:load />
+  </section>
+</MonographLayout>

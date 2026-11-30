@@ -1,0 +1,41 @@
+/api/atlas/manifest/v2
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/api/atlas/bin/*
+  Content-Type: application/octet-stream
+  Cache-Control: public, max-age=31536000, immutable
+
+/api/atlas/detail/*
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=31536000, immutable
+
+/api/unified-validation
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/api/state
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/api/intelligence
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/api/events
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/data/*
+  Cache-Control: public, max-age=3600
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/vendor/*
+  Cache-Control: public, max-age=3600

@@ -1,0 +1,41 @@
+---
+order: 1
+numeral: "I"
+title: "Genesis & the First Hundred"
+sessions: "001–100"
+sessionStart: 1
+sessionEnd: 100
+epigraph: "Before a proof library learns humility, it must first learn to speak Lean 4 at scale."
+summary: "Opening scaffolds on Wheeler's It from Bit, Yang–Mills lattice geometry, Fock space, and Brainfuck Turing simulation—ending at Session 100's first encounter with a real Mathlib frontier."
+keyMilestone: "Session 100 · Five-agent parallel wave meets the L²(G^N, Haar) Hilbert-space wall"
+anchorFile: "PhysProof/Foundations/ItFromBit/ItFromBit.lean"
+---
+
+## Opening the Repository
+
+*PhysProof-early* began with an intentionally audacious premise: ask Lean 4 and Mathlib to verify not toy textbook exercises, but the architectural bridges connecting foundational physics, computability, and information theory. Across the first hundred sessions (March 2026), the repository grew from an empty `lakefile` into a multi-domain skeleton covering four ambitious tracks:
+
+1. **Yang–Mills & Lattice Gauge Theory** — compact Lie groups, plaquette actions, transfer matrices, and early sketches of Osterwalder–Schrader reconstruction.
+2. **Wheeler’s *It from Bit*** — formalizing finite spectral-gap detection inside an executable Brainfuck virtual machine (`TuringComplete` and `GapCorrectness`).
+3. **Quantum Field & Fock Scaffolding** — symmetric tensor products, free-field creation/annihilation structures, and the $n = 0$ vacuum sector.
+4. **Discrete Geometry & Regge Calculus** — simplicial curvature definitions and early discrete gravity interfaces.
+
+<div class="sidenote-box">
+  <strong>Archival Coordinate · Session 001–100</strong>
+  In this opening era, speed of formalization outpaced epistemic auditing. Many early targets were phrased cleanly on paper before anyone checked whether their type signatures hid unstated hypotheses or subtle mathematical counterexamples.
+</div>
+
+## Session 100: The First Parallel Wave & the First Real Wall
+
+By **Session 100 (2026-03-25)**, the workflow had already evolved into selective parallel multi-agent dispatch—five concurrent proving agents targeting `GapCorrectness` bitmap lemmas, `ReggeCalculus`, `FockSpace`, `TuringComplete` single-step simulation, and `TransferMatrix` positivity.
+
+That session also delivered the project’s first diagnostic lesson in what *cannot* be rushed through Mathlib:
+
+- Agent 1 attempted `transferMatrix_positive` and stopped cleanly with an honest `STUCK` verdict: proving positivity on a genuine lattice gauge space required constructing $L^2(G^N, \mu_{\mathrm{Haar}})$ as a Hilbert space alongside compact-operator spectral theory—neither of which existed off the shelf in Mathlib at the time.
+
+Rather than smuggling an unrecorded shortcut, the early ledger logged the obstruction. Over the next hundred sessions, that instinct—logging what failed as faithfully as what compiled—would become the central methodology of the entire project.
+
+### Representative Anchor Modules
+
+- [`PhysProof/Foundations/ItFromBit/ItFromBit.lean`](/explore?module=PhysProof/Foundations/ItFromBit/ItFromBit.lean&line=322) — finite-spectrum Brainfuck detector (`PhysProof.it_from_bit`).
+- [`PhysProof/Targets/YangMillsMassGap.lean`](/explore?module=PhysProof/Targets/YangMillsMassGap.lean&line=535) — top-level formal target interface for Pillar 1.

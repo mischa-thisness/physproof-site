@@ -1,0 +1,78 @@
+---
+import MonographLayout from '../../layouts/MonographLayout.astro';
+import { getPapersArchive } from '../../lib/ledger';
+
+const { total, papers } = getPapersArchive();
+---
+
+<MonographLayout
+  title="Legacy Papers Archive (30) — PhysProof Monograph"
+  description="Complete archival catalog of all 30 legacy paper directories from PhysProof-early, with verified manifest counts and links to the 8 distilled Flagship Editions."
+  activeNav="papers"
+>
+  <section class="border-b border-[var(--rule)] bg-[var(--surface)]/50">
+    <div class="swiss-wrap py-12 space-y-3">
+      <div class="flex items-center gap-3 font-mono-coord text-xs text-[var(--ink-3)]">
+        <a href="/papers" class="text-[var(--ink-2)] hover:text-[var(--accent)] no-underline">← Flagship Papers</a>
+        <span>/</span>
+        <span>ARCHIVAL CATALOG</span>
+      </div>
+      <h1 class="font-serif-editorial text-4xl font-semibold m-0">
+        Legacy Manuscripts Archive ({total})
+      </h1>
+      <p class="text-sm md:text-base text-[var(--ink-2)] max-w-2xl m-0 leading-relaxed">
+        Every paper directory preserved inside <code class="font-mono-coord text-xs">PhysProof-early/Papers/</code>,
+        cataloged with its audited anchor/closure counts, axiom/sorry totals where manifested, and direct links to our
+        distilled Flagship Editions.
+      </p>
+    </div>
+  </section>
+
+  <section class="swiss-wrap py-10 overflow-x-auto">
+    <table class="w-full border-collapse text-sm tabular">
+      <thead>
+        <tr class="border-t border-b border-[var(--rule-strong)] font-mono-coord text-[11px] uppercase tracking-wider text-[var(--ink-3)] text-left">
+          <th class="py-3 pr-4">Directory / Title</th>
+          <th class="py-3 px-3">Anchors</th>
+          <th class="py-3 px-3">Closure</th>
+          <th class="py-3 px-3">Axioms</th>
+          <th class="py-3 px-3">Sorrys</th>
+          <th class="py-3 pl-3 text-right">Flagship Edition</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-[var(--rule)]">
+        {papers.map((p) => (
+          <tr class="hover:bg-[var(--surface)]/60 transition-colors">
+            <td class="py-4 pr-4 max-w-md">
+              <div class="font-serif-editorial text-lg font-semibold text-[var(--ink)]">{p.title}</div>
+              <div class="font-mono-coord text-[11px] text-[var(--ink-3)] mt-0.5">Papers/{p.slug}/</div>
+              {p.excerpt && (
+                <p class="text-xs text-[var(--ink-2)] m-0 mt-1 line-clamp-2 leading-relaxed">{p.excerpt}</p>
+              )}
+            </td>
+            <td class="py-4 px-3 font-mono-coord text-xs text-[var(--ink-2)]">{p.anchors || '—'}</td>
+            <td class="py-4 px-3 font-mono-coord text-xs text-[var(--ink-2)]">{p.closure || '—'}</td>
+            <td class="py-4 px-3 font-mono-coord text-xs text-[var(--ink-2)]">
+              {p.axioms !== null ? p.axioms : '—'}
+            </td>
+            <td class="py-4 px-3 font-mono-coord text-xs text-[var(--ink-2)]">
+              {p.sorrys !== null ? p.sorrys : '—'}
+            </td>
+            <td class="py-4 pl-3 text-right whitespace-nowrap">
+              {p.flagshipSlug ? (
+                <a
+                  href={`/papers/${p.flagshipSlug}`}
+                  class="px-2.5 py-1 border border-[var(--accent)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white font-mono-coord text-[11px] no-underline transition-colors"
+                >
+                  Read Flagship →
+                </a>
+              ) : (
+                <span class="font-mono-coord text-[11px] text-[var(--ink-3)]">Archive only</span>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </section>
+</MonographLayout>

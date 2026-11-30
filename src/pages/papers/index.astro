@@ -1,0 +1,75 @@
+---
+import { getCollection } from 'astro:content';
+import MonographLayout from '../../layouts/MonographLayout.astro';
+import { getPapersArchive } from '../../lib/ledger';
+
+const papers = (await getCollection('papers')).sort((a, b) => a.data.order - b.data.order);
+const archive = getPapersArchive();
+
+const verdictClass = (v: string) =>
+  v === 'pure'
+    ? 'verdict-pure'
+    : v === 'axiom_backed'
+      ? 'verdict-axiom'
+      : v === 'open_sorry'
+        ? 'verdict-open'
+        : 'verdict-perm';
+---
+
+<MonographLayout
+  title="Flagship Papers (08) — PhysProof Monograph"
+  description="Eight newly distilled research monographs from PhysProof-early with KaTeX typesetting, honest-debt manifests, and clickable Lean 4 module anchors."
+  activeNav="papers"
+>
+  <section class="border-b border-[var(--rule)] bg-[var(--surface)]/50">
+    <div class="swiss-wrap py-12 flex flex-col md:flex-row md:items-end justify-between gap-6">
+      <div class="space-y-3 max-w-2xl">
+        <div class="swiss-kicker">SECTION 01 · DISTILLED RESEARCH MONOGRAPHS</div>
+        <h1 class="font-serif-editorial text-4xl md:text-5xl font-semibold m-0">Flagship Papers</h1>
+        <p class="font-serif-editorial text-xl text-[var(--ink-2)] m-0 leading-relaxed">
+          Thirty legacy manuscripts accumulated across 1,062 sessions of <code class="font-mono-coord text-sm">PhysProof-early</code>.
+          Below are the eight distilled flagship editions—each carrying explicit axiom/sorry closure debt and direct links
+          into the static Lean 4 source archive.
+        </p>
+      </div>
+      <a
+        href="/papers/archive"
+        class="shrink-0 px-4 py-2.5 border border-[var(--rule-strong)] bg-[var(--surface-elevated)] hover:border-[var(--ink)] font-mono-coord text-xs uppercase tracking-wider text-[var(--ink)] no-underline transition-colors"
+      >
+        Legacy Archive ({archive.total} Papers) →
+      </a>
+    </div>
+  </section>
+
+  <section class="swiss-wrap py-12">
+    <div class="grid grid-cols-1 md:grid-cols-2 border-t border-l border-[var(--rule)]">
+      {papers.map((p) => (
+        <a
+          href={`/papers/${p.id}`}
+          class="p-7 border-r border-b border-[var(--rule)] bg-[var(--surface-elevated)] hover:bg-[var(--surface)] transition-colors no-underline text-inherit flex flex-col justify-between gap-6 group"
+        >
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-2 font-mono-coord text-[11px] text-[var(--ink-3)]">
+              <span>PAPER {p.data.number} · SESSIONS {p.data.sessions}</span>
+              <span class="group-hover:text-[var(--accent)] transition-colors">OPEN EDITION →</span>
+            </div>
+            <h2 class="font-serif-editorial text-2xl md:text-3xl font-semibold text-[var(--ink)] m-0 leading-tight">
+              {p.data.title}
+            </h2>
+            <p class="text-sm font-medium text-[var(--ink-2)] m-0">{p.data.subtitle}</p>
+            <p class="text-sm text-[var(--ink-2)] m-0 leading-relaxed">{p.data.abstract}</p>
+          </div>
+
+          <div class="pt-4 border-t border-[var(--rule)] flex flex-wrap items-center justify-between gap-3">
+            <span class={`verdict-chip ${verdictClass(p.data.epistemicVerdict)}`}>
+              {p.data.verdictLabel}
+            </span>
+            <span class="font-mono-coord text-[11px] text-[var(--ink-3)]">
+              {p.data.debtSummary.anchors} anchors · {p.data.debtSummary.closure} closure mods
+            </span>
+          </div>
+        </a>
+      ))}
+    </div>
+  </section>
+</MonographLayout>

@@ -1,0 +1,122 @@
+---
+import { getCollection, render } from 'astro:content';
+import MonographLayout from '../../layouts/MonographLayout.astro';
+
+export async function getStaticPaths() {
+  const entries = (await getCollection('journal')).sort((a, b) => a.data.order - b.data.order);
+  return entries.map((entry, idx) => ({
+    params: { slug: entry.id },
+    props: {
+      entry,
+      prev: idx > 0 ? entries[idx - 1] : null,
+      next: idx < entries.length - 1 ? entries[idx + 1] : null,
+    },
+  }));
+}
+
+const { entry, prev, next } = Astro.props;
+const { Content } = await render(entry);
+---
+
+<MonographLayout
+  title={`Era ${entry.data.numeral}: ${entry.data.title} — PhysProof Journal`}
+  description={entry.data.summary}
+  activeNav="journal"
+>
+  <article>
+    <header class="border-b border-[var(--rule)] bg-[var(--surface)]/50">
+      <div class="swiss-wrap py-12 max-w-4xl">
+        <div class="flex flex-wrap items-center gap-3 font-mono-coord text-xs text-[var(--ink-3)] mb-4">
+          <a href="/journal" class="text-[var(--ink-2)] hover:text-[var(--accent)] no-underline">← Era Journal</a>
+          <span>/</span>
+          <span>ERA {entry.data.numeral}</span>
+          <span>/</span>
+          <span>SESSIONS {entry.data.sessions}</span>
+        </div>
+
+        <h1 class="font-serif-editorial text-4xl md:text-5xl font-semibold tracking-tight leading-tight m-0 text-[var(--ink)]">
+          {entry.data.title}
+        </h1>
+
+        <p class="font-serif-editorial italic text-xl text-[var(--ink-2)] mt-4 mb-0 max-w-2xl">
+          “{entry.data.epigraph}”
+        </p>
+
+        <div class="mt-6 pt-4 border-t border-[var(--rule)] flex flex-wrap items-center justify-between gap-4 font-mono-coord text-xs">
+          <span class="text-[var(--ink-2)]">
+            <strong class="text-[var(--accent)]">MILESTONE:</strong> {entry.data.keyMilestone}
+          </span>
+          {entry.data.anchorFile && (
+            <a
+              href={`/explore?module=${encodeURIComponent(entry.data.anchorFile)}`}
+              class="text-[var(--cobalt)] hover:text-[var(--accent)] no-underline"
+            >
+              Inspect Anchor Module →
+            </a>
+          )}
+        </div>
+      </div>
+    </header>
+
+    <div class="swiss-wrap py-12 grid grid-cols-1 lg:grid-cols-12 gap-10">
+      <div class="lg:col-span-8 monograph-prose">
+        <Content />
+      </div>
+
+      <aside class="lg:col-span-4 space-y-5">
+        <div class="border border-[var(--rule)] bg-[var(--surface-elevated)] p-5 space-y-3 lg:sticky lg:top-20">
+          <div class="swiss-kicker">ERA COORDINATES</div>
+          <dl class="m-0 space-y-2.5 text-sm">
+            <div class="flex justify-between border-b border-[var(--rule)] pb-2">
+              <dt class="text-[var(--ink-3)]">Session Span</dt>
+              <dd class="m-0 font-mono-coord font-semibold">{entry.data.sessions}</dd>
+            </div>
+            <div class="flex justify-between border-b border-[var(--rule)] pb-2">
+              <dt class="text-[var(--ink-3)]">Interactive Replay</dt>
+              <dd class="m-0 font-mono-coord">
+                <a href="/live" class="text-[var(--cobalt)] no-underline hover:text-[var(--accent)]">Open /live →</a>
+              </dd>
+            </div>
+            {entry.data.anchorFile && (
+              <div class="pt-1">
+                <dt class="text-[var(--ink-3)] text-xs mb-1">Primary Lean Anchor</dt>
+                <dd class="m-0 font-mono-coord text-xs break-all">
+                  <a
+                    href={`/explore?module=${encodeURIComponent(entry.data.anchorFile)}`}
+                    class="text-[var(--cobalt)] hover:text-[var(--accent)] no-underline"
+                  >
+                    {entry.data.anchorFile}
+                  </a>
+                </dd>
+              </div>
+            )}
+          </dl>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Prev / Next Chapter Navigation -->
+    <nav class="border-t border-[var(--rule)]">
+      <div class="swiss-wrap py-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {prev ? (
+          <a
+            href={`/journal/${prev.id}`}
+            class="p-5 border border-[var(--rule)] bg-[var(--surface-elevated)] hover:border-[var(--rule-strong)] no-underline text-inherit block"
+          >
+            <div class="font-mono-coord text-[11px] text-[var(--ink-3)]">← PREVIOUS · ERA {prev.data.numeral}</div>
+            <div class="font-serif-editorial text-xl font-semibold text-[var(--ink)] mt-1">{prev.data.title}</div>
+          </a>
+        ) : <div />}
+        {next ? (
+          <a
+            href={`/journal/${next.id}`}
+            class="p-5 border border-[var(--rule)] bg-[var(--surface-elevated)] hover:border-[var(--rule-strong)] no-underline text-inherit block sm:text-right"
+          >
+            <div class="font-mono-coord text-[11px] text-[var(--ink-3)]">NEXT · ERA {next.data.numeral} →</div>
+            <div class="font-serif-editorial text-xl font-semibold text-[var(--ink)] mt-1">{next.data.title}</div>
+          </a>
+        ) : <div />}
+      </div>
+    </nav>
+  </article>
+</MonographLayout>

@@ -1,0 +1,27 @@
+---
+import MonographLayout from '../layouts/MonographLayout.astro';
+import ExplorerApp from '../components/ExplorerApp.tsx';
+---
+
+<MonographLayout
+  title="Explore 1,367 Lean Modules — PhysProof Monograph"
+  description="Search every Lean 4 module in PhysProof-early, inspect local dependency graphs, read static sharded Lean source code, or jump into the 2D Proof Atlas and 3D Argon Cosmos."
+  activeNav="explore"
+>
+  <section class="border-b border-[var(--rule)] bg-[var(--surface)]/50">
+    <div class="swiss-wrap py-10 space-y-2">
+      <div class="swiss-kicker">SECTION 04 · UNIFIED OBSERVATORY &amp; SOURCE ARCHIVE</div>
+      <h1 class="font-serif-editorial text-3xl md:text-4xl font-semibold m-0">
+        Explore the Formal Corpus
+      </h1>
+      <p class="text-sm md:text-base text-[var(--ink-2)] max-w-2xl m-0">
+        Browse all 1,367 Lean 4 modules with an instant static source drawer and local dependency graph, or switch directly
+        to the GPU-accelerated 2D Proof Atlas (42,334 nodes) and 3D Argon WebGL2 Cosmos.
+      </p>
+    </div>
+  </section>
+
+  <section class="swiss-wrap py-8">
+    <ExplorerApp client:load />
+  </section>
+</MonographLayout>

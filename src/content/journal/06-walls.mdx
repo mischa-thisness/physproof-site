@@ -1,0 +1,33 @@
+---
+order: 6
+numeral: "VI"
+title: "Learning to Wait at Walls"
+sessions: "501–600"
+sessionStart: 501
+sessionEnd: 600
+epigraph: "Proving the easy half cleanly while leaving the hard half open is infinitely more valuable than faking the whole equality."
+summary: "Recovering from autopilot stalls to tackle operator spectra with patience—closing closure{λₖ} ⊆ σ(D_max) at Session 600 while respecting deferred resolvent bounds."
+keyMilestone: "Session 600 · Proving the Spectral Lower Bound closure{λₖ} ⊆ σ(D_max)"
+anchorFile: "PhysProof/Analysis/UnboundedOperator/BorelGradeUnbounded.lean"
+---
+
+## Patience as a Formal Method
+
+After repairing the autopilot stall that produced the `499–572` stub gap, Era VI established a quieter, steadier cadence: **learning to wait at real mathematical walls**.
+
+In automated theorem proving, language models exhibit a strong bias toward closure—a temptation to wrap a difficult analytic estimate in an ad-hoc axiom or weaken a quantifier so the session ends with a celebratory commit. Era VI deliberately reversed that incentive structure.
+
+## Session 600: Half of the Full Spectrum, Proved Cleanly
+
+At **Session 600**, the target was the spectrum of a maximally defined self-adjoint diagonal/differential operator $D_{\max}$:
+
+$$\overline{\{\lambda_k\}} \subseteq \sigma(D_{\max})$$
+
+The session closed this lower inclusion cleanly and sorry-free while explicitly leaving the reverse bounded-resolvent inclusion $\sigma(D_{\max}) \subseteq \overline{\{\lambda_k\}}$ deferred until the full resolvent machinery was ready.
+
+<div class="sidenote-box">
+  <strong>Architectural Payoff</strong>
+  By refusing to shortcut the resolvent calculus in Era VI, the repository kept its spectral-theory dependency tree 100% pure-kernel—laying the exact groundwork required for the unbounded Borel spectral theorem and Stone’s theorem in Eras VIII–IX.
+</div>
+
+Across this stretch, the `sorry` ledger stopped behaving like a bug tracker to be zeroed at all costs and started functioning like a cartographer’s frontier map: distinguishing temporary engineering gaps from deep analytic bottlenecks and permanent philosophical limits.
