@@ -154,7 +154,9 @@ def main():
         h = manifest["hash"]
         atlas_counts = manifest.get("counts", {})
         save_json(manifest_dst, manifest, compact=True)
-        # Decompress .gz PATL binary so Cloudflare Pages serves raw PATL (auto-compressed over wire)
+        # Decompress .gz PATL binary so Cloudflare Pages serves raw PATL. Cloudflare only
+        # compresses it over the wire because public/_headers labels /api/atlas/bin/* with a
+        # compressible Content-Type (application/x-protobuf, not application/octet-stream).
         gz_path = ATLAS_SRC / f"bin-{h}.gz"
         if gz_path.exists():
             raw_bin = gzip.decompress(gz_path.read_bytes())
