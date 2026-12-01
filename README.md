@@ -194,8 +194,7 @@ physproof-site/
 │   ├── extract-early.py            # Optional read-only extractor (PhysProof-early -> public/)
 │   └── build-visualizers.mjs       # Optional esbuild bundler for 2D Atlas & 3D Argon
 ├── .github/workflows/
-│   ├── ci.yml                      # Automated build, MCP self-test & zero-PII path check
-│   └── deploy.yml                  # Automated Cloudflare Pages production deploy
+│   └── ci.yml                      # verify (build, MCP self-test, zero-PII scan) -> deploy (Cloudflare Pages, main only)
 ├── llms.txt                        # Repo-root AI discovery index
 ├── AGENTS.md                       # Coding-agent quick orientation
 ├── SECURITY.md                     # Threat model & vulnerability reporting
