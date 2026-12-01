@@ -120,7 +120,7 @@ const anchorRows = entry.data.anchorModules.map((am) => ({ ...am, verdict: debtR
             <p class="font-mono-coord text-[10px] text-[var(--ink-3)] leading-relaxed m-0">
               {hasManifest
                 ? `Source: Papers/${entry.data.legacySlug} dependency manifest (import closure of its ${entry.data.debtSummary.anchors} anchor modules) · corpus snapshot ${snapshotDate}.`
-                : `Source: counted over the corpus import closure of the anchors below; the archive publishes no manifest for Papers/${entry.data.legacySlug} to check it against · corpus snapshot ${snapshotDate}.`}
+                : `Source: figures stated by this paper for the import closure of the anchors below. Not cross-checked: the archive publishes no manifest for Papers/${entry.data.legacySlug} · corpus snapshot ${snapshotDate}.`}
             </p>
           </div>
 
