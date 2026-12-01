@@ -2,6 +2,8 @@
 import { getCollection, render } from 'astro:content';
 import MonographLayout from '../../layouts/MonographLayout.astro';
 import CitationBox from '../../components/CitationBox.tsx';
+import { getLedger } from '../../lib/ledger';
+import { loadDebtReferenceData, VERDICT_TEXT } from '../../lib/debt-rules';
 
 export async function getStaticPaths() {
   const papers = (await getCollection('papers')).sort((a, b) => a.data.order - b.data.order);
@@ -26,6 +28,22 @@ const verdictClass =
       : entry.data.epistemicVerdict === 'open_sorry'
         ? 'verdict-open'
         : 'verdict-perm';
+
+// Provenance of the debt figures. The rail only says they match the manifest when
+// all four equal the Papers/<legacySlug> entry in public/data/papers-archive.json.
+const debtRef = loadDebtReferenceData();
+const snapshotDate = getLedger().corpus.snapshot_date;
+const manifest = debtRef.manifests.get(entry.data.legacySlug);
+const debt = entry.data.debtSummary;
+const hasManifest = Boolean(manifest);
+const manifestMatches =
+  !!manifest &&
+  manifest.anchors === debt.anchors &&
+  manifest.closure === debt.closure &&
+  manifest.axioms === debt.axioms &&
+  manifest.sorrys === debt.sorrys;
+const anchorVerdictClass = { pure: 'verdict-pure', axiom_backed: 'verdict-axiom', open_sorry: 'verdict-open', permanent: 'verdict-perm' };
+const anchorRows = entry.data.anchorModules.map((am) => ({ ...am, verdict: debtRef.moduleVerdicts.get(am.file) }));
 ---
 
 <MonographLayout
@@ -75,7 +93,7 @@ const verdictClass =
           <div class="border border-[var(--rule)] bg-[var(--surface-elevated)] p-5 space-y-4">
             <div class="flex items-center justify-between border-b border-[var(--rule)] pb-2.5">
               <span class="swiss-kicker">HONEST DEBT MANIFEST</span>
-              <span class="font-mono-coord text-[10px] text-[var(--ink-3)]">VERIFIED</span>
+              <span class="font-mono-coord text-[10px] text-[var(--ink-3)]">{manifestMatches ? 'MATCHES MANIFEST' : hasManifest ? 'DIFFERS FROM MANIFEST' : 'NO MANIFEST'}</span>
             </div>
             <div class="grid grid-cols-2 gap-3 font-mono-coord text-xs">
               <div class="p-2.5 bg-[var(--surface)] border border-[var(--rule)]">
@@ -99,13 +117,25 @@ const verdictClass =
                 </div>
               </div>
             </div>
+            <p class="font-mono-coord text-[10px] text-[var(--ink-3)] leading-relaxed m-0">
+              {hasManifest
+                ? `Source: Papers/${entry.data.legacySlug} dependency manifest (import closure of its ${entry.data.debtSummary.anchors} anchor modules) · corpus snapshot ${snapshotDate}.`
+                : `Source: counted over the corpus import closure of the anchors below; the archive publishes no manifest for Papers/${entry.data.legacySlug} to check it against · corpus snapshot ${snapshotDate}.`}
+            </p>
           </div>
 
           <!-- Clickable Lean 4 Anchor Modules -->
           <div class="border border-[var(--rule)] bg-[var(--surface-elevated)] p-5 space-y-3">
-            <div class="swiss-kicker">LIVE LEAN 4 ANCHORS</div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="swiss-kicker">LIVE LEAN 4 ANCHORS</span>
+              <span class="font-mono-coord text-[10px] text-[var(--ink-3)]">
+                {hasManifest
+                  ? `${anchorRows.length} LISTED · MANIFEST COUNTS ${entry.data.debtSummary.anchors}`
+                  : `${anchorRows.length} LISTED`}
+              </span>
+            </div>
             <div class="divide-y divide-[var(--rule)]">
-              {entry.data.anchorModules.map((am) => (
+              {anchorRows.map((am) => (
                 <a
                   href={`/explore?module=${encodeURIComponent(am.file)}${am.line ? `&line=${am.line}` : ''}`}
                   class="block py-3 first:pt-1 last:pb-0 no-underline group"
@@ -114,6 +144,9 @@ const verdictClass =
                     {am.file}{am.line ? `:${am.line}` : ''} →
                   </div>
                   <p class="text-xs text-[var(--ink-2)] m-0 mt-1 leading-relaxed">{am.note}</p>
+                  {am.verdict && (
+                    <span class={`verdict-chip ${anchorVerdictClass[am.verdict]} mt-1.5`}>MODULE: {VERDICT_TEXT[am.verdict]}</span>
+                  )}
                 </a>
               ))}
             </div>

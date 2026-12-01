@@ -6,12 +6,12 @@ const ledger = getLedger();
 const { headline, epistemic, empirical, landmarks, dead_ends, corpus } = ledger;
 
 const flagshipShelf = [
-  { num: '01', slug: 'participatory-proof', title: 'The Participatory Proof', topic: 'AWARENESS A1–A4', verdict: 'axiom', tag: '10 axioms · 6 sorrys' },
-  { num: '02', slug: 'yang-mills-frontier', title: 'Constructive Yang–Mills & Mass Gap', topic: 'Lattice QFT & 3×3 Vault', verdict: 'axiom', tag: 'Axiom-discharged frontier' },
-  { num: '03', slug: 'proof-indigestion', title: 'Proof Indigestion & Honest Count', topic: 'Epistemic Governance', verdict: 'pure', tag: '6-bucket framework' },
-  { num: '04', slug: 'extractable-fraction', title: 'The Extractable Fraction', topic: 'Vericoding & Signal', verdict: 'pure', tag: 'Kernel audit methodology' },
-  { num: '05', slug: 'polynomial-haystack', title: 'The Polynomial Haystack', topic: 'P vs NP & Physical Search', verdict: 'pure', tag: 'Complexity barriers' },
-  { num: '06', slug: 'executable-alphabet', title: 'The Executable Alphabet', topic: 'Language of Thought', verdict: 'pure', tag: 'Formal syntax & agency' },
+  { num: '01', slug: 'participatory-proof', title: 'The Participatory Proof', topic: 'AWARENESS A1–A4', verdict: 'open', tag: '10 axioms · 6 sorrys' },
+  { num: '02', slug: 'yang-mills-frontier', title: 'Constructive Yang–Mills & Mass Gap', topic: 'Lattice QFT & 3×3 Vault', verdict: 'open', tag: '7 axioms · 4 open sorrys' },
+  { num: '03', slug: 'proof-indigestion', title: 'Proof Indigestion & Honest Count', topic: 'Epistemic Governance', verdict: 'perm', tag: '0 axioms · 6 permanent sorrys' },
+  { num: '04', slug: 'extractable-fraction', title: 'The Extractable Fraction', topic: 'Vericoding & Signal', verdict: 'open', tag: '0 axioms · 3 sorrys · open anchor' },
+  { num: '05', slug: 'polynomial-haystack', title: 'The Polynomial Haystack', topic: 'P vs NP & Physical Search', verdict: 'perm', tag: '0 axioms · 3 permanent sorrys' },
+  { num: '06', slug: 'executable-alphabet', title: 'The Executable Alphabet', topic: 'Language of Thought', verdict: 'perm', tag: '0 axioms · 3 permanent sorrys' },
   { num: '07', slug: 'validation-as-proof', title: 'Validation as Proof', topic: 'Empirical Constellation', verdict: 'pure', tag: '0 axioms · 0 sorrys' },
   { num: '08', slug: 'it-from-bit', title: 'It from Bit in Lean 4', topic: 'Wheeler’s Thesis & Gaps', verdict: 'perm', tag: 'Sheaf of Sorries' },
 ];
@@ -266,6 +266,7 @@ const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%
                   'verdict-chip',
                   p.verdict === 'pure' && 'verdict-pure',
                   p.verdict === 'axiom' && 'verdict-axiom',
+                  p.verdict === 'open' && 'verdict-open',
                   p.verdict === 'perm' && 'verdict-perm',
                 ]}
               >

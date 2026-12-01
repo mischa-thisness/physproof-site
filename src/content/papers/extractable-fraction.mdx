@@ -6,8 +6,8 @@ subtitle: "Max Tegmark’s Vericoding Program, a 25-Claim Lean Audit, and the 1-
 abstract: "Compiles Max Tegmark's September 2026 IPAM interpretability lecture into 25 register-sorted claims in Lean 4 (tegmark_claims_audit, closed by decide), proves six underlying interpretability & relativity theorems pure-kernel, and measures the uncertified spec-failure rate on PhysProof itself (123/680 ≈ 18% beside external vericoding's 24%)."
 sessions: "902 (V1.0)"
 legacySlug: "extractable-fraction"
-epistemicVerdict: "pure"
-verdictLabel: "0 axioms · 25 claims decided"
+epistemicVerdict: "open_sorry"
+verdictLabel: "0 axioms · 3 sorrys · open-sorry anchor"
 anchorModules:
   - module: "PhysProof.Foundations.Metatheory.TegmarkIPAM"
     file: "PhysProof/Foundations/Metatheory/TegmarkIPAM.lean"
@@ -17,10 +17,10 @@ anchorModules:
     note: "39 exact-count measurements: extractable fraction 557/657 (0.848) & 18% spec failure"
   - module: "PhysProof.Foundations.Metatheory.Lean4LeanAdapter"
     file: "PhysProof/Foundations/Metatheory/Lean4LeanAdapter.lean"
-    note: "Small-kernel trust boundary and adapter interface"
+    note: "Small-kernel trust boundary and adapter interface (axiom-backed; outside the paper manifest closure)"
   - module: "PhysProof.Foundations.Metatheory.Soundness"
     file: "PhysProof/Foundations/Metatheory/Soundness.lean"
-    note: "Metatheoretic soundness boundary of formal specifications"
+    note: "Metatheoretic soundness boundary of formal specifications (1 open sorry; outside the paper manifest closure)"
 debtSummary:
   anchors: 9
   closure: 29
