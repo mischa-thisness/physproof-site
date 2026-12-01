@@ -6,7 +6,7 @@ Contributions to the **PhysProof Swiss Architectural Monograph** (`https://physp
 
 `physproof-site` is built around **Honest-Count Disclosure**:
 
-1. **Never overclaim formal proofs:** Every Flagship Paper (`src/content/papers/*.mdx`) must accurately report its `epistemicVerdict` (`pure`, `axiom_backed`, `open_sorry`, or `permanent`), `debtSummary`, and clickable Lean 4 `anchorModules` verified against `public/data/lean-path-shards.json`.
+1. **Never overclaim formal proofs:** Every Flagship Paper (`src/content/papers/*.mdx`) must accurately report its `epistemicVerdict` (`pure`, `axiom_backed`, `open_sorry`, or `permanent`), `debtSummary`, and clickable Lean 4 `anchorModules` verified against `public/data/lean-path-shards.json`. The build (`src/content.config.ts`, rules in `src/lib/debt-rules.ts`) and the MCP validator reject a paper whose verdict contradicts its own figures: worst debt wins (`pure` needs 0 axioms and 0 sorrys; `axiom_backed` needs axioms > 0 and 0 sorrys; any sorrys need `open_sorry` or `permanent`), a `verdictLabel` may not state different counts, no listed anchor may be worse than the paper in `modules-index.json`, and `debtSummary` must equal the `Papers/<legacySlug>` manifest in `papers-archive.json` when one exists.
 2. **Preserve static CDN purity:** The live site deploys as 100% static output (`dist/`) on Cloudflare Pages with zero runtime servers or external CDNs. Keep fonts, data shards, and interactive islands self-hosted.
 3. **No personal paths or secrets:** Never hardcode machine-specific absolute home directories, private hostnames, LAN/Tailscale IPs, or tokens. Use environment variables (`PHYSPROOF_EARLY_DIR`, `PHYSPROOF_SITE_DIR`, `PHYSPROOF_KV_BACKUP_DIR`, `PHYSPROOF_SITE_MCP_TOKEN`).
 
@@ -46,7 +46,7 @@ Always preview writes with `dry_run: true` first, then run `site_validate_conten
 - [ ] `python3 mcp/physproof_site_mcp.py --self-test` passes (`ALL 6/6 SELF-TESTS PASSED`).
 - [ ] No personal file paths, emails, hostnames, or secrets were introduced.
 - [ ] `.github/workflows/deploy.yml` and Cloudflare Pages static headers remain intact.
-- [ ] Any new Flagship Paper or Era Journal chapter passes `site_validate_content` with 0 errors (valid Zod frontmatter, valid Lean anchors, balanced KaTeX math).
+- [ ] Any new Flagship Paper or Era Journal chapter passes `site_validate_content` with 0 errors (valid Zod frontmatter, consistent honest-debt verdict, valid Lean anchors, balanced KaTeX math).
 
 ## License
 

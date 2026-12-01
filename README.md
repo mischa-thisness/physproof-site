@@ -96,7 +96,7 @@ python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antig
 | `site_read_content` | Yes | Read parsed YAML frontmatter, MDX body, heading outline, and Lean anchor links |
 | `site_write_paper` | No | Create or update a Flagship MDX paper (`src/content/papers/`) with schema validation, KaTeX check & `dry_run` |
 | `site_write_journal_chapter` | No | Create or update an Era Journal MDX chapter (`src/content/journal/`) with schema validation & `dry_run` |
-| `site_validate_content` | Yes | Validate all MDX frontmatter, internal & Lean links, line bounds, KaTeX math balance, and 32+ JSON shards |
+| `site_validate_content` | Yes | Validate all MDX frontmatter, honest-debt consistency (verdict vs. debt counts), internal & Lean links, line bounds, KaTeX math balance, and 32+ JSON shards |
 | `site_build` | No | Execute `npm run build` (or `extract` / `visualizers` / `all`) with structured exit code & logs |
 
 - **4 Live Resources (`resources/read`):** `physproof-site://status`, `physproof-site://ledger`, `physproof-site://papers`, `physproof-site://journal`.

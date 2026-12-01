@@ -82,9 +82,9 @@ python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antig
 | `site_read_lean_module` | Yes | Fetch full or line-sliced Lean 4 source code + import/audit metadata directly from the 32 sharded `public/data/lean-chunks/*.json` files |
 | `site_list_content` | Yes | List all Flagship Papers, Era Journal chapters, Legacy Archive manifests, and all static + dynamic Astro routes |
 | `site_read_content` | Yes | Read parsed YAML frontmatter, raw MDX body, heading outline, and Lean anchor links for any paper or journal chapter |
-| `site_write_paper` | No | Create or update a Flagship MDX paper in `src/content/papers/` with Zod-matching frontmatter validation, KaTeX check, path-traversal guard, and `dry_run` preview |
+| `site_write_paper` | No | Create or update a Flagship MDX paper in `src/content/papers/` with Zod-matching frontmatter validation, honest-debt consistency rules, KaTeX check, path-traversal guard, and `dry_run` preview |
 | `site_write_journal_chapter` | No | Create or update an Era Journal MDX chapter in `src/content/journal/` with strict schema validation, KaTeX check, and `dry_run` preview |
-| `site_validate_content` | Yes | Audit all MDX schemas, internal & Lean `/explore?module=...&line=...` links, line bounds, KaTeX delimiter balance, and all 32+ JSON data shards |
+| `site_validate_content` | Yes | Audit all MDX schemas, honest-debt consistency (verdict vs. `debtSummary`, anchor module verdicts, archive manifest), internal & Lean `/explore?module=...&line=...` links, line bounds, KaTeX delimiter balance, and all 32+ JSON data shards |
 | `site_build` | No | Execute `npm run build` (or optional `extract` / `visualizers` / `all`) with structured exit code, duration, stdout/stderr tails, and SSE events |
 
 ### 4 Live Resources (`resources/read`)

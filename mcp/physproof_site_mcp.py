@@ -69,6 +69,10 @@ CONFIG_PATH = pathlib.Path.home() / ".config" / "physproof-site" / "config.json"
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}$")
 VALID_VERDICTS = ("pure", "axiom_backed", "open_sorry", "permanent")
+# Worst debt wins, in the precedence scripts/extract-early.py uses for modules.
+VERDICT_RANK = {"pure": 0, "axiom_backed": 1, "permanent": 2, "open_sorry": 3}
+LABEL_AXIOMS_RE = re.compile(r"(\d+)\s+axioms?\b", re.I)
+LABEL_SORRYS_RE = re.compile(r"(\d+)\s+(?:(?:permanent/open|open/permanent|permanent|open)\s+)?sorrys?\b", re.I)
 STATIC_ROUTES = [
     "/",
     "/papers",
@@ -408,6 +412,78 @@ def validate_paper_frontmatter(fm: Dict[str, Any]) -> List[str]:
     tags = fm.get("tags")
     if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
         errs.append("paper.tags must be a list of non-empty strings.")
+    if not errs:
+        errs.extend(paper_debt_count_errors(fm))
+    return errs
+
+
+def paper_debt_count_errors(fm: Dict[str, Any]) -> List[str]:
+    """Honest-debt rules that need only the frontmatter (mirror of debtCountIssues in src/lib/debt-rules.ts).
+
+    Expects type-valid frontmatter (call after the field checks in validate_paper_frontmatter).
+    """
+    errs: List[str] = []
+    verdict = fm["epistemicVerdict"]
+    axioms = fm["debtSummary"]["axioms"]
+    sorrys = fm["debtSummary"]["sorrys"]
+    if verdict == "pure" and (axioms != 0 or sorrys != 0):
+        errs.append(
+            f"paper.epistemicVerdict 'pure' requires debtSummary.axioms == 0 and debtSummary.sorrys == 0 (got axioms={axioms}, sorrys={sorrys})."
+        )
+    if verdict == "axiom_backed" and axioms == 0:
+        errs.append("paper.epistemicVerdict 'axiom_backed' requires debtSummary.axioms > 0.")
+    if verdict == "axiom_backed" and sorrys > 0:
+        errs.append(
+            f"paper.debtSummary.sorrys > 0 requires epistemicVerdict 'open_sorry' or 'permanent' (worst debt wins; got 'axiom_backed' with sorrys={sorrys})."
+        )
+    if verdict in ("open_sorry", "permanent") and sorrys == 0:
+        errs.append(f"paper.epistemicVerdict '{verdict}' requires debtSummary.sorrys > 0.")
+    label = fm["verdictLabel"]
+    la = LABEL_AXIOMS_RE.search(label)
+    if la and int(la.group(1)) != axioms:
+        errs.append(f"paper.verdictLabel says {la.group(1)} axioms but debtSummary.axioms is {axioms}.")
+    ls = LABEL_SORRYS_RE.search(label)
+    if ls and int(ls.group(1)) != sorrys:
+        errs.append(f"paper.verdictLabel says {ls.group(1)} sorrys but debtSummary.sorrys is {sorrys}.")
+    return errs
+
+
+def paper_debt_data_errors(
+    fm: Dict[str, Any],
+    module_verdicts: Dict[str, str],
+    manifests: Dict[str, Dict[str, int]],
+) -> List[str]:
+    """Honest-debt rules that compare frontmatter with public/data (mirror of debtDataIssues in src/lib/debt-rules.ts).
+
+    module_verdicts maps a Lean file path to its modules-index.json verdict; manifests maps a legacy
+    Papers/<slug> to its papers-archive.json figures, only where the archive has a manifest.
+    Expects type-valid frontmatter.
+    """
+    errs: List[str] = []
+    verdict = fm["epistemicVerdict"]
+    paper_rank = VERDICT_RANK[verdict]
+    anchors = fm["anchorModules"]
+    for idx, am in enumerate(anchors):
+        mv = module_verdicts.get(am["file"])
+        if mv in VERDICT_RANK and VERDICT_RANK[mv] > paper_rank:
+            errs.append(
+                f"paper.anchorModules[{idx}]: anchor {am['file']} is '{mv}' in modules-index.json, "
+                f"which is worse than the paper's epistemicVerdict '{verdict}'."
+            )
+    ds = fm["debtSummary"]
+    legacy = fm["legacySlug"]
+    manifest = manifests.get(legacy)
+    if manifest is not None:
+        for key in ("anchors", "closure", "axioms", "sorrys"):
+            if ds[key] != manifest[key]:
+                errs.append(
+                    f"paper.debtSummary.{key} is {ds[key]} but the Papers/{legacy} manifest in papers-archive.json says {manifest[key]}."
+                )
+    elif ds["anchors"] != len(anchors):
+        errs.append(
+            f"papers-archive.json has no manifest for Papers/{legacy}, so paper.debtSummary.anchors ({ds['anchors']}) "
+            f"must equal the number of listed anchorModules ({len(anchors)})."
+        )
     return errs
 
 
@@ -545,6 +621,21 @@ class PhysProofSiteEngine:
 
     def _load_papers_archive(self) -> Dict[str, Any]:
         return self._read_json_cached(self.data_root / "papers-archive.json") or {"total": 0, "papers": []}
+
+    def _debt_reference(self) -> Tuple[Dict[str, str], Dict[str, Dict[str, int]]]:
+        """(module verdict by Lean file, archive manifest by legacy slug) for paper_debt_data_errors."""
+        module_verdicts: Dict[str, str] = {}
+        for m in self._load_modules_index().get("modules") or []:
+            if isinstance(m, dict) and isinstance(m.get("f"), str) and m.get("v") in VERDICT_RANK:
+                module_verdicts[m["f"]] = m["v"]
+        manifests: Dict[str, Dict[str, int]] = {}
+        for a in self._load_papers_archive().get("papers") or []:
+            if not isinstance(a, dict) or not isinstance(a.get("slug"), str):
+                continue
+            figures = {k: a.get(k) for k in ("anchors", "closure", "axioms", "sorrys")}
+            if all(isinstance(v, int) and not isinstance(v, bool) for v in figures.values()):
+                manifests[a["slug"]] = figures  # type: ignore[assignment]
+        return module_verdicts, manifests
 
     def _list_mdx_entries(self, collection: str) -> List[Dict[str, Any]]:
         col_dir = self.repo_root / "src" / "content" / collection
@@ -1066,6 +1157,8 @@ class PhysProofSiteEngine:
         }
         body = str(args.get("body", ""))
         errors = validate_paper_frontmatter(fm)
+        if not errors:
+            errors.extend(paper_debt_data_errors(fm, *self._debt_reference()))
         if not body.strip():
             errors.append("paper.body must be non-empty MDX prose.")
         errors.extend(check_katex_balance(body))
@@ -1238,13 +1331,18 @@ class PhysProofSiteEngine:
 
         # Validate papers
         seen_paper_orders: Dict[int, str] = {}
+        module_verdicts, manifests = self._debt_reference()
         for entry in papers:
             f_rel = entry["file"]
             fm = entry["frontmatter"]
             for pe in entry["parse_errors"]:
                 errors.append({"file": f_rel, "kind": "frontmatter_parse", "message": pe})
-            for ve in validate_paper_frontmatter(fm):
+            schema_errs = validate_paper_frontmatter(fm)
+            for ve in schema_errs:
                 errors.append({"file": f_rel, "kind": "schema", "message": ve})
+            if not schema_errs:
+                for de in paper_debt_data_errors(fm, module_verdicts, manifests):
+                    errors.append({"file": f_rel, "kind": "debt_consistency", "message": de})
             ord_v = fm.get("order")
             if isinstance(ord_v, int):
                 if ord_v in seen_paper_orders:
@@ -1692,7 +1790,7 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
     _tool_spec(
         "site_write_paper",
         "Create or Update Flagship Paper MDX",
-        "Create or update a Flagship MDX paper in src/content/papers/<slug>.mdx with strict Zod-matching frontmatter validation, KaTeX balance check, path-traversal guard, and optional dry_run preview.",
+        "Create or update a Flagship MDX paper in src/content/papers/<slug>.mdx with strict Zod-matching frontmatter validation, honest-debt consistency rules (verdict vs. debtSummary, anchor module verdicts, archive manifest), KaTeX balance check, path-traversal guard, and optional dry_run preview.",
         {
             "slug": {"type": "string", "description": "Lowercase kebab-case slug (e.g. 'spectral-gap-note')."},
             "order": {"type": "integer", "description": "Display sort order."},
@@ -1702,8 +1800,12 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             "abstract": {"type": "string"},
             "sessions": {"type": "string", "description": "Session span (e.g. '801–1062')."},
             "legacySlug": {"type": "string", "description": "Archived Papers/<legacySlug>/ directory name."},
-            "epistemicVerdict": {"type": "string", "enum": list(VALID_VERDICTS)},
-            "verdictLabel": {"type": "string"},
+            "epistemicVerdict": {
+                "type": "string",
+                "enum": list(VALID_VERDICTS),
+                "description": "Worst debt wins: 'pure' needs 0 axioms and 0 sorrys; 'axiom_backed' needs axioms > 0 and 0 sorrys; any sorrys need 'open_sorry' or 'permanent'. No listed anchor may have a worse modules-index verdict.",
+            },
+            "verdictLabel": {"type": "string", "description": "Chip text; any 'N axioms' / 'N sorrys' it states must equal debtSummary."},
             "anchorModules": {
                 "type": "array",
                 "items": {
@@ -1719,6 +1821,7 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             },
             "debtSummary": {
                 "type": "object",
+                "description": "Must equal the Papers/<legacySlug> manifest in papers-archive.json when one exists; otherwise anchors must equal the number of anchorModules.",
                 "properties": {
                     "anchors": {"type": "integer"},
                     "closure": {"type": "integer"},
@@ -2508,10 +2611,10 @@ def run_self_test(repo_root: pathlib.Path) -> int:
                 "verdictLabel": "0 axioms · sandbox test",
                 "anchorModules": [
                     {
-                        "module": "PhysProof.Targets.YangMillsMassGap",
-                        "file": "PhysProof/Targets/YangMillsMassGap.lean",
+                        "module": "PhysProof.Analysis.UnboundedOperator.StonesTheorem",
+                        "file": "PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean",
                         "line": 10,
-                        "note": "Verified anchor",
+                        "note": "Verified pure anchor",
                     }
                 ],
                 "debtSummary": {"anchors": 1, "closure": 1, "axioms": 0, "sorrys": 0},
@@ -2554,11 +2657,66 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             ok_bad3, err3 = engine.site_write_paper({**paper_args, "slug": "bad-math", "body": "Broken $x + y math"})
             _assert(not ok_bad3 and err3["error"] == "validation_failed", "unbalanced KaTeX not rejected!")
 
+            # Honest-debt consistency: verdict, label, counts, anchors and archive manifest must agree
+            def _debt_rejected(label: str, needle: str, **overrides: Any) -> None:
+                ok_d, err_d = engine.site_write_paper({**paper_args, "slug": "bad-debt", "dry_run": True, **overrides})
+                _assert(
+                    not ok_d and err_d["error"] == "validation_failed" and any(needle in e for e in err_d["errors"]),
+                    f"debt rule not enforced ({label}): {err_d.get('errors')}",
+                )
+
+            _debt_rejected("pure with sorrys", "'pure' requires", debtSummary={"anchors": 1, "closure": 1, "axioms": 0, "sorrys": 6})
+            _debt_rejected(
+                "axiom_backed with 0 axioms", "'axiom_backed' requires",
+                epistemicVerdict="axiom_backed", debtSummary={"anchors": 1, "closure": 1, "axioms": 0, "sorrys": 0},
+            )
+            _debt_rejected(
+                "axiom_backed with sorrys", "worst debt wins",
+                epistemicVerdict="axiom_backed", verdictLabel="2 axioms", debtSummary={"anchors": 1, "closure": 1, "axioms": 2, "sorrys": 1},
+            )
+            _debt_rejected(
+                "permanent with 0 sorrys", "'permanent' requires",
+                epistemicVerdict="permanent", debtSummary={"anchors": 1, "closure": 1, "axioms": 0, "sorrys": 0},
+            )
+            _debt_rejected(
+                "label contradicts counts", "verdictLabel says 0 sorrys",
+                epistemicVerdict="permanent", verdictLabel="0 axioms · 0 sorrys", debtSummary={"anchors": 1, "closure": 1, "axioms": 0, "sorrys": 3},
+            )
+            _debt_rejected(
+                "anchor worse than paper", "worse than the paper's epistemicVerdict",
+                anchorModules=[{"module": "PhysProof.Targets.GridAreaLaw", "file": "PhysProof/Targets/GridAreaLaw.lean", "note": "Open target"}],
+            )
+            _debt_rejected(
+                "figures differ from archive manifest", "manifest in papers-archive.json says",
+                legacySlug="cluster-area-law", debtSummary={"anchors": 1, "closure": 1, "axioms": 0, "sorrys": 0},
+            )
+            _debt_rejected(
+                "anchor count without manifest", "must equal the number of listed anchorModules",
+                debtSummary={"anchors": 23, "closure": 89, "axioms": 0, "sorrys": 0},
+            )
+            ok_good, _ = engine.site_write_paper({
+                **paper_args, "slug": "good-debt", "dry_run": True, "epistemicVerdict": "open_sorry",
+                "verdictLabel": "2 axioms · 1 open sorry", "debtSummary": {"anchors": 1, "closure": 4, "axioms": 2, "sorrys": 1},
+                "anchorModules": [{"module": "PhysProof.Targets.GridAreaLaw", "file": "PhysProof/Targets/GridAreaLaw.lean", "note": "Open target"}],
+            })
+            _assert(ok_good, "consistent open_sorry paper was rejected")
+
+            # site_validate_content reports the same contradictions for files already on disk
+            pi_path = tmp_root / "src" / "content" / "papers" / "proof-indigestion.mdx"
+            pi_orig = pi_path.read_bytes()
+            pi_path.write_bytes(pi_orig.replace(b'epistemicVerdict: "permanent"', b'epistemicVerdict: "pure"'))
+            _, val_bad = engine.site_validate_content(check_shards=False)
+            _assert(
+                not val_bad["valid"] and any("'pure' requires" in e["message"] for e in val_bad["errors"]),
+                "site_validate_content accepted a 'pure' paper with sorrys",
+            )
+            pi_path.write_bytes(pi_orig)
+
             # Re-validate sandbox with new valid paper & chapter
             ok_v, val2 = engine.site_validate_content(check_shards=False)
             _assert(ok_v and val2["valid"], f"sandbox re-validation failed: {val2.get('errors')}")
 
-        check("Write tools (paper & journal dry_run/create/round-trip) + path-traversal & schema guards", t_writes)
+        check("Write tools (paper & journal dry_run/create/round-trip) + path-traversal, schema & honest-debt guards", t_writes)
 
         # 6. Live Ephemeral Streamable HTTP MCP + REST + OpenAPI + Agent Manifest + SSE + Security Guardrails
         def t_http_and_security() -> None:

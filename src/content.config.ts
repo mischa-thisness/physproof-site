@@ -1,5 +1,6 @@
 import { defineCollection, z } from 'astro:content';
 import { glob } from 'astro/loaders';
+import { debtCountIssues, debtDataIssues, loadDebtReferenceData } from './lib/debt-rules';
 
 const papers = defineCollection({
   loader: glob({ pattern: '**/*.mdx', base: './src/content/papers' }),
@@ -28,6 +29,13 @@ const papers = defineCollection({
       sorrys: z.number(),
     }),
     tags: z.array(z.string()),
+  }).superRefine((paper, ctx) => {
+    // Honest-debt consistency: the verdict, its label and the debt counts must agree with
+    // each other and with public/data (mirrored in mcp/physproof_site_mcp.py).
+    const issues = [...debtCountIssues(paper), ...debtDataIssues(paper, loadDebtReferenceData())];
+    for (const issue of issues) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: issue.path, message: issue.message });
+    }
   }),
 });
 
