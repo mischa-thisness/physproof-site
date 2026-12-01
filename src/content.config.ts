@@ -23,10 +23,10 @@ const papers = defineCollection({
       })
     ),
     debtSummary: z.object({
-      anchors: z.number(),
-      closure: z.number(),
-      axioms: z.number(),
-      sorrys: z.number(),
+      anchors: z.number().int().nonnegative(),
+      closure: z.number().int().nonnegative(),
+      axioms: z.number().int().nonnegative(),
+      sorrys: z.number().int().nonnegative(),
     }),
     tags: z.array(z.string()),
   }).superRefine((paper, ctx) => {
