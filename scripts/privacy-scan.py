@@ -77,16 +77,35 @@ SECRET_FILE_GLOBS = [".env", ".env.*", ".dev.vars", ".dev.vars.*", "*.pem", "*.k
 SECRET_FILE_ALLOW = {".env.example"}
 
 
+JSON_UNICODE_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
+
+
+def _decoded_variant(text: str) -> str | None:
+    r"""Undo JSON/JS string escapes (`\/`, `@`) that would hide a path or address from the
+    patterns, e.g. `\/home\/someone` or `ops@corp.org` in a verbatim-copied JSON file."""
+    if "\\/" not in text and "\\u" not in text:
+        return None
+    decoded = JSON_UNICODE_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), text.replace("\\/", "/"))
+    return decoded if decoded != text else None
+
+
 def find_leaks(text: str) -> list[tuple[str, str]]:
     """Return (label, sample) for every PII/secret match in text; credential samples are masked."""
     found: list[tuple[str, str]] = []
-    for label, rx in CONTENT_PATTERNS:
-        for m in rx.finditer(text):
-            sample = m.group(0)
-            if label == "email" and (ALLOWED_EMAIL.search(sample) or PERSONAL_EMAIL.fullmatch(sample)):
-                continue  # documentation placeholder, or already reported as personal_email
-            # CI logs are public: never echo a credential, only its prefix.
-            found.append((label, sample[:8] + "***" if label in SECRET_LABELS else sample[:80]))
+    variants = [text]
+    decoded = _decoded_variant(text)
+    if decoded is not None:
+        variants.append(decoded)
+    for variant in variants:
+        for label, rx in CONTENT_PATTERNS:
+            for m in rx.finditer(variant):
+                sample = m.group(0)
+                if label == "email" and (ALLOWED_EMAIL.search(sample) or PERSONAL_EMAIL.fullmatch(sample)):
+                    continue  # documentation placeholder, or already reported as personal_email
+                # CI logs are public: never echo a credential, only its prefix.
+                hit = (label, sample[:8] + "***" if label in SECRET_LABELS else sample[:80])
+                if variant is text or hit not in found:
+                    found.append(hit)
     return found
 
 

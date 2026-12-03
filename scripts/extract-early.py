@@ -740,16 +740,19 @@ def self_test():
             else:
                 raise AssertionError(f"save_json wrote leaking output: {bad}")
             assert not out.exists(), bad
-        src = pathlib.Path(tmp) / "src.json"
-        src.write_text(json.dumps({"m": "host 10.0.0." + "9"}), encoding="utf-8")
-        dst = pathlib.Path(tmp) / "copied" / "dst"
-        try:
-            copy_public_text(src, dst)
-        except SystemExit:
-            pass
-        else:
-            raise AssertionError("copy_public_text copied leaking output")
-        assert not dst.exists()
+        # Verbatim copies may use JSON/JS escapes (`\/`, `@`) that hide a match from a plain scan.
+        for leaky in ('{"m": "host 10.0.0.' + '9"}', '{"p": "\\/home\\/' + 'someone\\/x"}',
+                      '{"m": "ops\\u0040' + 'corp-internal.invalid.org"}'):
+            src = pathlib.Path(tmp) / "src.json"
+            src.write_text(leaky, encoding="utf-8")
+            dst = pathlib.Path(tmp) / "copied" / "dst"
+            try:
+                copy_public_text(src, dst)
+            except SystemExit:
+                pass
+            else:
+                raise AssertionError(f"copy_public_text copied leaking output: {leaky}")
+            assert not dst.exists(), leaky
     print("extract-early self-test PASSED (allowlist projection, leak guard).")
 
 
