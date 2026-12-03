@@ -101,12 +101,43 @@ STATIC_ROUTES = [
 # Runtime Configuration & Security Helpers
 # ---------------------------------------------------------------------------
 
+_PERMISSION_WARNED: set = set()
+
+
+def secret_file_too_open(path: pathlib.Path) -> bool:
+    """True on POSIX when a secret-bearing file is readable or writable by group/other (mode & 0o077).
+
+    Windows has no POSIX mode bits; there the files rely on the user-only ACL of the profile directory.
+    """
+    if os.name == "nt":
+        return False
+    try:
+        return bool(path.stat().st_mode & 0o077)
+    except OSError:
+        return False
+
+
+def _warn_permissions_once(path: pathlib.Path, what: str) -> None:
+    key = (str(path), what)
+    if key in _PERMISSION_WARNED:
+        return
+    _PERMISSION_WARNED.add(key)
+    sys.stderr.write(
+        f"[{SERVER_NAME}] WARNING: {path} is readable by other users; {what}. Fix with: chmod 600 {path}\n"
+    )
+
+
 def load_runtime_config(config_path: Optional[pathlib.Path] = None) -> Dict[str, Any]:
     path = config_path or CONFIG_PATH
     try:
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, dict):
+                if data.get("agent_remote_token") and secret_file_too_open(path):
+                    # Keep the non-secret settings (such as the agent_mcp_enabled kill switch) but never
+                    # trust a token other local users could have read or planted.
+                    _warn_permissions_once(path, "ignoring its agent_remote_token")
+                    data = {k: v for k, v in data.items() if k != "agent_remote_token"}
                 return data
     except Exception:
         pass
@@ -140,6 +171,10 @@ def get_remote_token(cli_token: str = "", cfg: Optional[Dict[str, Any]] = None, 
 
 
 def read_token_file(path: pathlib.Path) -> str:
+    if path.is_file() and secret_file_too_open(path):
+        # read_or_create_token_file then replaces it with a fresh user-only token.
+        _warn_permissions_once(path, "not using the token it holds")
+        return ""
     try:
         tok = path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError):
@@ -184,6 +219,36 @@ def redact_secrets(obj: Any) -> Any:
     if isinstance(obj, list):
         return [redact_secrets(x) for x in obj]
     return obj
+
+
+SECRET_VALUE_PATTERNS = (
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
+    re.compile(r"(?i)(\bauthorization\s*[:=]\s*(?:bearer|basic|token)\s+)[^\s\"']+"),
+    re.compile(r"(?i)(\b[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY)\s*[=:]\s*)[\"']?[^\s\"']{6,}"),
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
+)
+
+
+def redact_secret_text(text: str, known_secrets: Optional[List[str]] = None) -> str:
+    """Mask secrets inside free text (build logs): known secret values, then common token formats."""
+    if not text:
+        return text
+    for val in known_secrets or []:
+        if val and len(val) >= 8:
+            text = text.replace(val, "***REDACTED***")
+    for pat in SECRET_VALUE_PATTERNS:
+        text = pat.sub(lambda m: (m.group(1) if m.re.groups else "") + "***REDACTED***", text)
+    return text
+
+
+def configured_secret_values() -> List[str]:
+    """The server's own bearer token(s), so they can be masked by value in tool output."""
+    vals = {get_remote_token(), os.environ.get("PHYSPROOF_SITE_MCP_TOKEN", "").strip()}
+    return [v for v in vals if v]
 
 
 def constant_time_bearer_ok(auth_header: str, expected_token: str) -> bool:
@@ -1964,6 +2029,7 @@ class PhysProofSiteEngine:
         t0 = time.monotonic()
         step_results: List[Dict[str, Any]] = []
         all_ok = True
+        known_secrets = configured_secret_values()
 
         for name, cmd in steps:
             st = time.monotonic()
@@ -1986,8 +2052,8 @@ class PhysProofSiteEngine:
                         "ok": step_ok,
                         "exit_code": proc.returncode,
                         "duration_seconds": dt,
-                        "stdout_tail": proc.stdout[-3000:],
-                        "stderr_tail": proc.stderr[-2000:],
+                        "stdout_tail": redact_secret_text(proc.stdout[-3000:], known_secrets),
+                        "stderr_tail": redact_secret_text(proc.stderr[-2000:], known_secrets),
                     }
                 )
                 if not step_ok:
@@ -1999,7 +2065,7 @@ class PhysProofSiteEngine:
                 break
             except Exception as exc:
                 all_ok = False
-                step_results.append({"step": name, "ok": False, "exit_code": -1, "error": str(exc)})
+                step_results.append({"step": name, "ok": False, "exit_code": -1, "error": redact_secret_text(str(exc), known_secrets)})
                 break
 
         total_dt = round(time.monotonic() - t0, 2)
@@ -3384,6 +3450,29 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             _assert(_proxy_timeout_for({"method": "tools/call", "params": {"name": "site_build"}}) >= 1800, "site_build proxy timeout too short")
 
         check("Stdio proxy fails closed (no local fallback) and refuses plain http to remote hosts", t_proxy_fail_closed)
+
+        def t_secret_handling() -> None:
+            placeholder = "selftest-placeholder-token-value-0123456789"
+            log = (
+                f"echo {placeholder}\nAuthorization: Bearer abc.def.ghi\nMY_API_KEY=placeholder-value-xyz\n"
+                "ghp_" + "A" * 36 + "\nbuilt 25 pages, open_tokens: 58\n"
+            )
+            masked = redact_secret_text(log, [placeholder])
+            for leaked in (placeholder, "abc.def.ghi", "placeholder-value-xyz", "ghp_" + "A" * 36):
+                _assert(leaked not in masked, f"secret survived log redaction: {leaked[:12]}...")
+            _assert("built 25 pages, open_tokens: 58" in masked, "ordinary log text was redacted")
+            with tempfile.TemporaryDirectory(prefix="physproof-cfg-") as td:
+                cfg_path = pathlib.Path(td) / "config.json"
+                cfg_path.write_text(json.dumps({"agent_remote_token": placeholder, "agent_mcp_enabled": False}), encoding="utf-8")
+                if os.name != "nt":
+                    os.chmod(str(cfg_path), 0o644)
+                    loaded = load_runtime_config(cfg_path)
+                    _assert("agent_remote_token" not in loaded, "token loaded from a group/world-readable config.json")
+                    _assert(loaded.get("agent_mcp_enabled") is False, "kill switch dropped from a too-open config.json")
+                    os.chmod(str(cfg_path), 0o600)
+                _assert(load_runtime_config(cfg_path).get("agent_remote_token") == placeholder, "user-only config.json token not loaded")
+
+        check("Secret handling: log tails masked by value, too-open config.json tokens ignored", t_secret_handling)
 
         # 2. Tools, Resources, Prompts discovery
         def t_catalogs() -> None:
