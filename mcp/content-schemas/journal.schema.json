@@ -1,0 +1,60 @@
+{
+  "$ref": "#/definitions/journal",
+  "definitions": {
+    "journal": {
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "number"
+        },
+        "numeral": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "sessions": {
+          "type": "string"
+        },
+        "sessionStart": {
+          "type": "number"
+        },
+        "sessionEnd": {
+          "type": "number"
+        },
+        "epigraph": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "keyMilestone": {
+          "type": "string"
+        },
+        "anchorFile": {
+          "type": "string"
+        },
+        "eraSlug": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,80}$"
+        },
+        "$schema": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "order",
+        "numeral",
+        "title",
+        "sessions",
+        "sessionStart",
+        "sessionEnd",
+        "epigraph",
+        "summary",
+        "keyMilestone"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}

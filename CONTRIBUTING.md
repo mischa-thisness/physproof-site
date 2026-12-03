@@ -48,6 +48,8 @@ npm run mcp:http
 npm run -s mcp -- --print-config cursor
 ```
 
+Changing a frontmatter field in `src/content.config.ts` needs no MCP edit: the MCP validates against, and builds its write-tool fields from, the JSON Schemas Astro generates from Zod. Run `npm run mcp:sync-schemas` and commit `mcp/content-schemas/` (the self-test fails until the committed copy matches the generated one).
+
 Always preview writes with `dry_run: true` first, then run `site_validate_content` and `site_build` (with `confirm: true`). Updating an existing slug needs `overwrite: true`, and MDX bodies may only contain Markdown, KaTeX math and allowlisted tags: `import`/`export` and `{...}` expressions are rejected because MDX runs them as code at build time.
 
 ## CI & Production Deploy

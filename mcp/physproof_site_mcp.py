@@ -95,7 +95,6 @@ VALID_VERDICTS = ("pure", "axiom_backed", "open_sorry", "permanent")
 # Worst debt wins, in the precedence scripts/extract-early.py uses for modules.
 VERDICT_RANK = {"pure": 0, "axiom_backed": 1, "permanent": 2, "open_sorry": 3}
 # Optional paper frontmatter (home-page shelf overrides), mirrored from src/content.config.ts.
-PAPER_OPTIONAL_STR_FIELDS = ("shelfTopic", "shelfTag")
 LABEL_AXIOMS_RE = re.compile(r"(\d+)\s+axioms?\b", re.I)
 LABEL_SORRYS_RE = re.compile(r"(\d+)\s+(?:(?:permanent/open|open/permanent|permanent|open)\s+)?sorrys?\b", re.I)
 STATIC_ROUTES = [
@@ -1006,27 +1005,21 @@ def _yaml_emit_items(items: List[Any], indent: int) -> List[str]:
     return lines
 
 
-def _ordered(obj: Dict[str, Any], order: Tuple[str, ...]) -> Dict[str, Any]:
-    """Known keys in schema order first, then any other keys in their existing order."""
-    out = {k: obj[k] for k in order if k in obj}
-    out.update((k, v) for k, v in obj.items() if k not in out)
-    return out
-
-
-PAPER_KEY_ORDER = (
-    "order", "number", "title", "subtitle", "abstract", "sessions", "legacySlug", "epistemicVerdict",
-    "verdictLabel", "anchorModules", "debtSummary", "tags", "shelfTopic", "shelfTag",
-)
-ANCHOR_KEY_ORDER = ("module", "file", "line", "note")
-DEBT_KEY_ORDER = ("anchors", "closure", "axioms", "sorrys")
-JOURNAL_KEY_ORDER = (
-    "order", "numeral", "title", "sessions", "sessionStart", "sessionEnd", "epigraph", "summary",
-    "keyMilestone", "anchorFile", "eraSlug",
-)
+def _ordered_by_schema(value: Any, schema: Dict[str, Any], root: Dict[str, Any]) -> Any:
+    """Order mapping keys as the schema declares them (Zod order), recursively; other keys follow."""
+    schema = _deref_schema(schema, root)
+    if isinstance(value, dict):
+        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        out = {k: _ordered_by_schema(value[k], props[k], root) for k in props if k in value}
+        out.update((k, v) for k, v in value.items() if k not in out)
+        return out
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        return [_ordered_by_schema(v, schema["items"], root) for v in value]
+    return value
 
 
 def serialize_mdx(fm: Dict[str, Any], body: str) -> str:
-    """Serialize frontmatter (keys in the given order, all of them, extras included) and the MDX body."""
+    """Serialize frontmatter (keys in their dict order, extras included) and the MDX body."""
     lines = ["---"]
     for key, val in fm.items():
         lines.extend(_yaml_emit(key, val))
@@ -1035,17 +1028,331 @@ def serialize_mdx(fm: Dict[str, Any], body: str) -> str:
     return "\n".join(lines) + clean_body
 
 
-def serialize_paper_mdx(fm: Dict[str, Any], body: str) -> str:
-    out = _ordered(fm, PAPER_KEY_ORDER)
-    if isinstance(out.get("anchorModules"), list):
-        out["anchorModules"] = [_ordered(am, ANCHOR_KEY_ORDER) if isinstance(am, dict) else am for am in out["anchorModules"]]
-    if isinstance(out.get("debtSummary"), dict):
-        out["debtSummary"] = _ordered(out["debtSummary"], DEBT_KEY_ORDER)
-    return serialize_mdx(out, body)
+def serialize_content_mdx(collection: str, fm: Dict[str, Any], body: str, repo_root: Optional[pathlib.Path] = None) -> str:
+    """Serialize with schema keys in Zod declaration order, then any other keys in their existing order."""
+    obj, doc, _ = content_schema(collection, repo_root)
+    return serialize_mdx(_ordered_by_schema(fm, obj, doc), body)
 
 
-def serialize_journal_mdx(fm: Dict[str, Any], body: str) -> str:
-    return serialize_mdx(_ordered(fm, JOURNAL_KEY_ORDER), body)
+def serialize_paper_mdx(fm: Dict[str, Any], body: str, repo_root: Optional[pathlib.Path] = None) -> str:
+    return serialize_content_mdx("papers", fm, body, repo_root)
+
+
+def serialize_journal_mdx(fm: Dict[str, Any], body: str, repo_root: Optional[pathlib.Path] = None) -> str:
+    return serialize_content_mdx("journal", fm, body, repo_root)
+
+
+# ---------------------------------------------------------------------------
+# Content Schemas (Single Source of Truth: the Zod Schemas in src/content.config.ts)
+# ---------------------------------------------------------------------------
+#
+# `astro sync`, `astro dev` and `astro build` write .astro/collections/<collection>.schema.json
+# from the Zod schemas. The MCP validates frontmatter against that file and derives the write
+# tools' inputSchemas, field lists and key order from it, so a new frontmatter field needs no
+# Python edit. mcp/content-schemas/ holds a committed copy for checkouts that have not been built
+# (the server needs no node_modules); `npm run mcp:sync-schemas` refreshes it, and the self-test
+# fails when it differs from the generated file. The honest-debt superRefine cannot be expressed
+# in JSON Schema and stays mirrored in paper_debt_count_errors / paper_debt_data_errors.
+
+CONTENT_COLLECTIONS = ("papers", "journal")
+COLLECTION_PREFIX = {"papers": "paper", "journal": "journal"}
+SCHEMA_SNAPSHOT_DIR = pathlib.Path(__file__).resolve().parent / "content-schemas"
+# Keys Astro adds for editor tooling; never content the tools manage.
+SCHEMA_META_KEYS = frozenset({"$schema"})
+_SCHEMA_KEYWORDS = frozenset(
+    {
+        "type", "properties", "required", "additionalProperties", "items", "enum", "const", "anyOf", "$ref",
+        "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "pattern",
+        "minItems", "maxItems",
+    }
+)
+_SCHEMA_ANNOTATIONS = frozenset({"$schema", "definitions", "description", "title", "default", "examples", "markdownDescription"})
+_SCHEMA_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_SCHEMA_CACHE_LOCK = threading.Lock()
+
+
+class ContentSchemaError(RuntimeError):
+    pass
+
+
+def astro_schema_path(repo_root: pathlib.Path, collection: str) -> pathlib.Path:
+    return repo_root / ".astro" / "collections" / f"{collection}.schema.json"
+
+
+def snapshot_schema_path(collection: str) -> pathlib.Path:
+    return SCHEMA_SNAPSHOT_DIR / f"{collection}.schema.json"
+
+
+def _deref_schema(schema: Any, root: Dict[str, Any]) -> Dict[str, Any]:
+    seen = 0
+    while isinstance(schema, dict) and "$ref" in schema:
+        ref = schema["$ref"]
+        if not isinstance(ref, str) or not ref.startswith("#/") or seen > 32:
+            raise ContentSchemaError(f"Unsupported $ref {ref!r} (only local #/... references are supported).")
+        node: Any = root
+        for part in ref[2:].split("/"):
+            if not isinstance(node, dict) or part not in node:
+                raise ContentSchemaError(f"Unresolvable $ref {ref!r}.")
+            node = node[part]
+        schema = node
+        seen += 1
+    if not isinstance(schema, dict):
+        raise ContentSchemaError(f"Schema node is not an object: {schema!r}")
+    return schema
+
+
+def _check_schema_keywords(node: Any, where: str) -> None:
+    """Refuse a schema that uses a keyword json_schema_issues does not implement (never skip a rule silently)."""
+    if not isinstance(node, dict):
+        raise ContentSchemaError(f"{where}: schema node is not an object.")
+    unknown = set(node) - _SCHEMA_KEYWORDS - _SCHEMA_ANNOTATIONS
+    if unknown:
+        raise ContentSchemaError(
+            f"{where}: unsupported JSON Schema keyword(s) {sorted(unknown)}; extend json_schema_issues in mcp/physproof_site_mcp.py."
+        )
+    if "pattern" in node:
+        try:
+            re.compile(node["pattern"])
+        except (re.error, TypeError) as exc:
+            raise ContentSchemaError(f"{where}: pattern {node['pattern']!r} is not a valid Python regex: {exc}")
+    for group in ("properties", "definitions"):
+        for name, sub in (node.get(group) or {}).items():
+            _check_schema_keywords(sub, f"{where}.{group}.{name}")
+    if isinstance(node.get("items"), dict):
+        _check_schema_keywords(node["items"], f"{where}.items")
+    if isinstance(node.get("additionalProperties"), dict):
+        _check_schema_keywords(node["additionalProperties"], f"{where}.additionalProperties")
+    for idx, sub in enumerate(node.get("anyOf") or []):
+        _check_schema_keywords(sub, f"{where}.anyOf[{idx}]")
+
+
+def _load_schema_document(path: pathlib.Path) -> Dict[str, Any]:
+    key = str(path)
+    mtime = path.stat().st_mtime
+    with _SCHEMA_CACHE_LOCK:
+        cached = _SCHEMA_CACHE.get(key)
+        if cached and cached[0] == mtime:
+            return cached[1]
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ContentSchemaError(f"{path.name}: unreadable schema: {exc}")
+    _check_schema_keywords(doc, path.name)
+    obj = _deref_schema(doc, doc)
+    if obj.get("type") != "object" or not isinstance(obj.get("properties"), dict):
+        raise ContentSchemaError(f"{path.name}: the collection schema is not an object with properties.")
+    with _SCHEMA_CACHE_LOCK:
+        _SCHEMA_CACHE[key] = (mtime, doc)
+    return doc
+
+
+def content_schema(collection: str, repo_root: Optional[pathlib.Path] = None) -> Tuple[Dict[str, Any], Dict[str, Any], pathlib.Path]:
+    """(object schema, root document, source file) for a collection.
+
+    Prefers Astro's generated .astro/collections copy (current Zod) and falls back to the committed
+    mcp/content-schemas snapshot when the repository has not been synced or built.
+    """
+    if collection not in CONTENT_COLLECTIONS:
+        raise ContentSchemaError(f"Unknown collection {collection!r}.")
+    root = repo_root or detect_repo_root()
+    problems: List[str] = []
+    for path in (astro_schema_path(root, collection), snapshot_schema_path(collection)):
+        if not path.is_file():
+            continue
+        try:
+            doc = _load_schema_document(path)
+        except ContentSchemaError as exc:
+            problems.append(str(exc))
+            continue
+        return _deref_schema(doc, doc), doc, path
+    raise ContentSchemaError(
+        f"No usable content schema for {collection!r} ({'; '.join(problems) or 'no schema file found'}). "
+        "Run `npx astro sync`, or restore mcp/content-schemas/ from git."
+    )
+
+
+def content_fields(collection: str, repo_root: Optional[pathlib.Path] = None) -> Tuple[str, ...]:
+    """Frontmatter keys the schema defines (and the write tools manage), in Zod declaration order."""
+    obj, _, _ = content_schema(collection, repo_root)
+    return tuple(k for k in obj["properties"] if k not in SCHEMA_META_KEYS)
+
+
+def schema_source_label(path: pathlib.Path, repo_root: pathlib.Path) -> str:
+    """Repository-relative name of a schema file (the snapshot may live outside a --repo-root)."""
+    try:
+        return path.resolve().relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return f"mcp/content-schemas/{path.name}"
+
+
+def schema_snapshot_drift(repo_root: pathlib.Path) -> List[str]:
+    """Collections whose committed snapshot differs from Astro's generated schema (no generated file: no drift)."""
+    drift: List[str] = []
+    for collection in CONTENT_COLLECTIONS:
+        fresh_path = astro_schema_path(repo_root, collection)
+        if not fresh_path.is_file():
+            continue
+        try:
+            fresh = json.loads(fresh_path.read_text(encoding="utf-8"))
+            snap = json.loads(snapshot_schema_path(collection).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            drift.append(collection)
+            continue
+        if fresh != snap:
+            drift.append(collection)
+    return drift
+
+
+def sync_schema_snapshot(repo_root: pathlib.Path) -> int:
+    """Copy .astro/collections/*.schema.json into mcp/content-schemas/ (the --sync-schemas command)."""
+    missing = [c for c in CONTENT_COLLECTIONS if not astro_schema_path(repo_root, c).is_file()]
+    if missing:
+        sys.stderr.write(f"ERROR: .astro/collections has no schema for {missing}; run `npx astro sync` first.\n")
+        return 2
+    SCHEMA_SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    for collection in CONTENT_COLLECTIONS:
+        src_path = astro_schema_path(repo_root, collection)
+        try:
+            _load_schema_document(src_path)
+            doc = json.loads(src_path.read_text(encoding="utf-8"))
+        except (ContentSchemaError, OSError, ValueError) as exc:
+            sys.stderr.write(f"ERROR: {exc}\n")
+            return 1
+        dest = snapshot_schema_path(collection)
+        write_text_atomic(dest, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+        print(f"synced {src_path.relative_to(repo_root).as_posix()} -> mcp/content-schemas/{dest.name}")
+    return 0
+
+
+_JSON_TYPE_NAMES = {
+    "object": "an object", "array": "a list", "string": "a string", "number": "a number",
+    "integer": "an integer", "boolean": "a boolean", "null": "null",
+}
+
+
+def _json_kind(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "list"
+    if isinstance(value, dict):
+        return "object"
+    return type(value).__name__
+
+
+def _json_type_ok(value: Any, json_type: str) -> bool:
+    if json_type == "object":
+        return isinstance(value, dict)
+    if json_type == "array":
+        return isinstance(value, list)
+    if json_type == "string":
+        return isinstance(value, str)
+    if json_type == "number":
+        return _is_number(value)
+    if json_type == "integer":
+        return _is_number(value) and float(value).is_integer()
+    if json_type == "boolean":
+        return isinstance(value, bool)
+    if json_type == "null":
+        return value is None
+    return False
+
+
+def json_schema_issues(value: Any, schema: Dict[str, Any], root: Dict[str, Any], path: str) -> Tuple[List[str], List[str]]:
+    """Check value against the JSON Schema subset Astro emits for Zod; returns (errors, unknown keys).
+
+    additionalProperties: false is reported as an unknown key, not an error: Zod's z.object()
+    strips unknown keys, so Astro builds such a file.
+    """
+    schema = _deref_schema(schema, root)
+    if "anyOf" in schema:
+        results = [json_schema_issues(value, branch, root, path) for branch in schema["anyOf"]]
+        for errs_b, unknown_b in results:
+            if not errs_b:
+                return [], unknown_b
+        first = "; ".join(r[0][0] for r in results if r[0])
+        return [f"{path} matches none of the allowed forms ({first})."], []
+    if "type" in schema:
+        types = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
+        if not any(_json_type_ok(value, t) for t in types):
+            expected = " or ".join(_JSON_TYPE_NAMES.get(t, str(t)) for t in types)
+            return [f"{path} must be {expected} (got {_json_kind(value)})."], []
+    errs: List[str] = []
+    unknown: List[str] = []
+    if "enum" in schema and value not in schema["enum"]:
+        errs.append(f"{path} must be one of {schema['enum']} (got {value!r}).")
+    if "const" in schema and value != schema["const"]:
+        errs.append(f"{path} must be {schema['const']!r} (got {value!r}).")
+    if _is_number(value):
+        if "minimum" in schema and value < schema["minimum"]:
+            errs.append(f"{path} must be >= {schema['minimum']} (got {value!r}).")
+        if "maximum" in schema and value > schema["maximum"]:
+            errs.append(f"{path} must be <= {schema['maximum']} (got {value!r}).")
+        if "exclusiveMinimum" in schema and value <= schema["exclusiveMinimum"]:
+            errs.append(f"{path} must be > {schema['exclusiveMinimum']} (got {value!r}).")
+        if "exclusiveMaximum" in schema and value >= schema["exclusiveMaximum"]:
+            errs.append(f"{path} must be < {schema['exclusiveMaximum']} (got {value!r}).")
+    if isinstance(value, str):
+        if "minLength" in schema and len(value) < schema["minLength"]:
+            errs.append(f"{path} must be a non-empty string." if schema["minLength"] == 1 else f"{path} must have at least {schema['minLength']} characters.")
+        if "maxLength" in schema and len(value) > schema["maxLength"]:
+            errs.append(f"{path} must have at most {schema['maxLength']} characters.")
+        if "pattern" in schema and re.search(schema["pattern"], value) is None:
+            errs.append(f"{path} must match {schema['pattern']} (got {value!r}).")
+    if isinstance(value, list):
+        if "minItems" in schema and len(value) < schema["minItems"]:
+            errs.append(f"{path} must have at least {schema['minItems']} item(s).")
+        if "maxItems" in schema and len(value) > schema["maxItems"]:
+            errs.append(f"{path} must have at most {schema['maxItems']} item(s).")
+        if isinstance(schema.get("items"), dict):
+            for idx, item in enumerate(value):
+                e_i, u_i = json_schema_issues(item, schema["items"], root, f"{path}[{idx}]")
+                errs.extend(e_i)
+                unknown.extend(u_i)
+    if isinstance(value, dict):
+        props = schema.get("properties") or {}
+        for req in schema.get("required") or []:
+            if req not in value:
+                errs.append(f"{path}.{req} is required.")
+        extra_schema = schema.get("additionalProperties", True)
+        for key, sub_value in value.items():
+            if key in props:
+                e_k, u_k = json_schema_issues(sub_value, props[key], root, f"{path}.{key}")
+            elif isinstance(extra_schema, dict):
+                e_k, u_k = json_schema_issues(sub_value, extra_schema, root, f"{path}.{key}")
+            else:
+                e_k, u_k = [], ([f"{path}.{key}"] if extra_schema is False else [])
+            errs.extend(e_k)
+            unknown.extend(u_k)
+    return errs, unknown
+
+
+def _drop_null_optionals(value: Any, schema: Dict[str, Any], root: Dict[str, Any]) -> Any:
+    """Treat null for an optional schema key as "absent" (Zod's .optional() accepts a missing key, not null)."""
+    schema = _deref_schema(schema, root)
+    if isinstance(value, dict) and isinstance(schema.get("properties"), dict):
+        props = schema["properties"]
+        required = set(schema.get("required") or [])
+        return {
+            k: (_drop_null_optionals(v, props[k], root) if k in props else v)
+            for k, v in value.items()
+            if not (v is None and k in props and k not in required)
+        }
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        return [_drop_null_optionals(v, schema["items"], root) for v in value]
+    return value
+
+
+def frontmatter_schema_issues(collection: str, fm: Dict[str, Any], repo_root: Optional[pathlib.Path] = None) -> Tuple[List[str], List[str]]:
+    """(errors, unknown keys) of frontmatter against the collection's Zod-generated schema."""
+    obj, doc, _ = content_schema(collection, repo_root)
+    return json_schema_issues(fm, obj, doc, COLLECTION_PREFIX[collection])
 
 
 # ---------------------------------------------------------------------------
@@ -1070,76 +1377,46 @@ def _is_number(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v
 
 
-def _is_nonneg_int(v: Any) -> bool:
-    """z.number().int().nonnegative(): JavaScript has no int type, so 3.0 counts as 3."""
-    return _is_number(v) and float(v).is_integer() and v >= 0
+def validate_paper_frontmatter(fm: Dict[str, Any], repo_root: Optional[pathlib.Path] = None) -> List[str]:
+    """Errors against the papers Zod schema (via its generated JSON Schema) and its honest-debt superRefine.
 
-
-def validate_paper_frontmatter(fm: Dict[str, Any]) -> List[str]:
-    """Type rules of the papers Zod schema (plus its honest-debt superRefine); empty strings and lists pass, as in Zod."""
-    errs: List[str] = []
-    if not _is_number(fm.get("order")):
-        errs.append("paper.order must be a number.")
-    for field in ("number", "title", "subtitle", "abstract", "sessions", "legacySlug", "verdictLabel"):
-        if not isinstance(fm.get(field), str):
-            errs.append(f"paper.{field} must be a string.")
-    verdict = fm.get("epistemicVerdict")
-    if verdict not in VALID_VERDICTS:
-        errs.append(f"paper.epistemicVerdict must be one of {list(VALID_VERDICTS)} (got {verdict!r}).")
-
-    anchors = fm.get("anchorModules")
-    if not isinstance(anchors, list):
-        errs.append("paper.anchorModules must be a list of anchor objects.")
-    else:
-        for idx, am in enumerate(anchors):
-            if not isinstance(am, dict):
-                errs.append(f"paper.anchorModules[{idx}] must be an object.")
-                continue
-            for af in ("module", "file", "note"):
-                if not isinstance(am.get(af), str):
-                    errs.append(f"paper.anchorModules[{idx}].{af} must be a string.")
-            if "line" in am and not _is_number(am["line"]):
-                errs.append(f"paper.anchorModules[{idx}].line, when present, must be a number.")
-
-    ds = fm.get("debtSummary")
-    if not isinstance(ds, dict):
-        errs.append("paper.debtSummary must be an object with anchors, closure, axioms, sorrys.")
-    else:
-        for df in ("anchors", "closure", "axioms", "sorrys"):
-            if not _is_nonneg_int(ds.get(df)):
-                errs.append(f"paper.debtSummary.{df} must be a non-negative integer.")
-
-    tags = fm.get("tags")
-    if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
-        errs.append("paper.tags must be a list of strings.")
-    for opt in PAPER_OPTIONAL_STR_FIELDS:
-        if opt in fm and (not isinstance(fm[opt], str) or not fm[opt]):
-            errs.append(f"paper.{opt}, when present, must be a non-empty string.")
+    As in Zod, empty strings and lists and fractional numbers pass; unknown keys are not errors.
+    """
+    errs, _ = frontmatter_schema_issues("papers", fm, repo_root)
     if not errs:
-        errs.extend(paper_debt_count_errors(fm))
+        errs = paper_debt_count_errors(fm)
     return errs
 
 
-def paper_authoring_issues(fm: Dict[str, Any]) -> List[str]:
+def _blank_text_issues(value: Any, schema: Dict[str, Any], root: Dict[str, Any], path: str) -> List[str]:
+    """Schema-defined string values that are empty or whitespace, recursively."""
+    schema = _deref_schema(schema, root)
+    if isinstance(value, str):
+        return [] if value.strip() else [f"{path} is blank."]
+    issues: List[str] = []
+    if isinstance(value, dict) and isinstance(schema.get("properties"), dict):
+        for key, sub in value.items():
+            if key in schema["properties"] and key not in SCHEMA_META_KEYS:
+                issues.extend(_blank_text_issues(sub, schema["properties"][key], root, f"{path}.{key}"))
+    elif isinstance(value, list) and isinstance(schema.get("items"), dict):
+        for idx, sub in enumerate(value):
+            issues.extend(_blank_text_issues(sub, schema["items"], root, f"{path}[{idx}]"))
+    return issues
+
+
+def paper_authoring_issues(fm: Dict[str, Any], repo_root: Optional[pathlib.Path] = None) -> List[str]:
     """Editorial rules beyond the Zod schema: blank text, no anchors or a non-line anchor line.
 
     Astro builds such files, so site_validate_content reports these as warnings; the write tools
     refuse to author them. Expects frontmatter that passed validate_paper_frontmatter.
     """
-    issues: List[str] = []
-    for field in ("number", "title", "subtitle", "abstract", "sessions", "legacySlug", "verdictLabel"):
-        if not fm[field].strip():
-            issues.append(f"paper.{field} is blank.")
+    obj, doc, _ = content_schema("papers", repo_root)
+    issues = _blank_text_issues(fm, obj, doc, "paper")
     if not fm["anchorModules"]:
         issues.append("paper.anchorModules is empty; a paper should cite at least one Lean anchor.")
     for idx, am in enumerate(fm["anchorModules"]):
-        for af in ("module", "file", "note"):
-            if not am[af].strip():
-                issues.append(f"paper.anchorModules[{idx}].{af} is blank.")
         if "line" in am and not (float(am["line"]).is_integer() and am["line"] >= 1):
             issues.append(f"paper.anchorModules[{idx}].line should be a positive whole line number (got {am['line']!r}).")
-    if any(not t.strip() for t in fm["tags"]):
-        issues.append("paper.tags contains a blank tag.")
     return issues
 
 
@@ -1213,33 +1490,18 @@ def paper_debt_data_errors(
     return errs
 
 
-def validate_journal_frontmatter(fm: Dict[str, Any]) -> List[str]:
-    """Type rules of the journal Zod schema; empty strings pass, as in Zod."""
-    errs: List[str] = []
-    for num_f in ("order", "sessionStart", "sessionEnd"):
-        if not _is_number(fm.get(num_f)):
-            errs.append(f"journal.{num_f} must be a number.")
-    for field in ("numeral", "title", "sessions", "epigraph", "summary", "keyMilestone"):
-        if not isinstance(fm.get(field), str):
-            errs.append(f"journal.{field} must be a string.")
-    if "anchorFile" in fm and not isinstance(fm["anchorFile"], str):
-        errs.append("journal.anchorFile, when present, must be a string.")
-    if "eraSlug" in fm:
-        if not isinstance(fm["eraSlug"], str) or not SLUG_RE.fullmatch(fm["eraSlug"]):
-            errs.append("journal.eraSlug, when present, must match ^[a-z0-9][a-z0-9-]{0,80}$ (a timeline-1062.json era slug).")
+def validate_journal_frontmatter(fm: Dict[str, Any], repo_root: Optional[pathlib.Path] = None) -> List[str]:
+    """Errors against the journal Zod schema (via its generated JSON Schema); empty strings pass, as in Zod."""
+    errs, _ = frontmatter_schema_issues("journal", fm, repo_root)
     return errs
 
 
-def journal_authoring_issues(fm: Dict[str, Any]) -> List[str]:
+def journal_authoring_issues(fm: Dict[str, Any], repo_root: Optional[pathlib.Path] = None) -> List[str]:
     """Editorial rules beyond the Zod schema (see paper_authoring_issues). Expects schema-valid frontmatter."""
-    issues: List[str] = []
+    obj, doc, _ = content_schema("journal", repo_root)
+    issues = _blank_text_issues(fm, obj, doc, "journal")
     if fm["sessionEnd"] < fm["sessionStart"]:
         issues.append("journal.sessionEnd is before journal.sessionStart.")
-    for field in ("numeral", "title", "sessions", "epigraph", "summary", "keyMilestone"):
-        if not fm[field].strip():
-            issues.append(f"journal.{field} is blank.")
-    if "anchorFile" in fm and not fm["anchorFile"].strip():
-        issues.append("journal.anchorFile is blank; omit it instead.")
     return issues
 
 
@@ -1681,6 +1943,37 @@ class PhysProofSiteEngine:
                 sha256_after=hashlib.sha256(written).hexdigest(),
             )
             return existed, None
+
+    def _frontmatter_from_args(
+        self, collection: str, args: Dict[str, Any], target: pathlib.Path, warnings: List[str]
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        """Frontmatter for a write: the schema's fields from args, plus unmanaged keys kept from the existing file.
+
+        The field list comes from the Zod-generated schema, so a new frontmatter field is accepted
+        and written without a Python change. Returns (fm, error) and appends notes to warnings.
+        """
+        try:
+            obj, doc, _ = content_schema(collection, self.repo_root)
+        except ContentSchemaError as exc:
+            return None, {"ok": False, "error": "schema_unavailable", "message": str(exc)}
+        required = set(obj.get("required") or [])
+        fm: Dict[str, Any] = {}
+        for key, sub in obj["properties"].items():
+            if key in SCHEMA_META_KEYS or args.get(key) is None:
+                continue
+            val = args[key]
+            if key not in required and isinstance(val, str):
+                val = val.strip()
+                if not val and "minLength" not in sub and "pattern" not in sub:
+                    continue  # an empty optional string the schema would accept means "omit it"
+            fm[key] = val
+        fm = _drop_null_optionals(fm, obj, doc)
+        carry_err = self._carry_over_frontmatter(target, fm, content_fields(collection, self.repo_root), warnings)
+        if carry_err:
+            return None, carry_err
+        for key in frontmatter_schema_issues(collection, fm, self.repo_root)[1]:
+            warnings.append(f"{key} is not in the {collection} schema (src/content.config.ts); Astro ignores it, the MCP keeps it.")
+        return fm, None
 
     def _carry_over_frontmatter(
         self, target: pathlib.Path, fm: Dict[str, Any], managed_keys: Tuple[str, ...], warnings: List[str]
@@ -2300,37 +2593,14 @@ class PhysProofSiteEngine:
         if target.exists() and not overwrite:
             return False, {"ok": False, "error": "already_exists", "file": target.relative_to(self.repo_root).as_posix()}
 
-        fm = {
-            "order": args.get("order"),
-            "number": args.get("number"),
-            "title": args.get("title"),
-            "subtitle": args.get("subtitle"),
-            "abstract": args.get("abstract"),
-            "sessions": args.get("sessions"),
-            "legacySlug": args.get("legacySlug"),
-            "epistemicVerdict": args.get("epistemicVerdict"),
-            "verdictLabel": args.get("verdictLabel"),
-            "anchorModules": args.get("anchorModules"),
-            "debtSummary": args.get("debtSummary"),
-            "tags": args.get("tags"),
-        }
-        for opt in PAPER_OPTIONAL_STR_FIELDS:
-            if args.get(opt) is not None:
-                fm[opt] = args[opt].strip() if isinstance(args[opt], str) else args[opt]
-        if isinstance(fm["anchorModules"], list):
-            # line: null means "no line"; Zod's .optional() accepts an absent key but not null
-            fm["anchorModules"] = [
-                {k: v for k, v in am.items() if not (k == "line" and v is None)} if isinstance(am, dict) else am
-                for am in fm["anchorModules"]
-            ]
         warnings: List[str] = []
-        carry_err = self._carry_over_frontmatter(target, fm, PAPER_KEY_ORDER, warnings)
-        if carry_err:
-            return False, carry_err
+        fm, fm_err = self._frontmatter_from_args("papers", args, target, warnings)
+        if fm_err or fm is None:
+            return False, fm_err or {"ok": False, "error": "schema_unavailable"}
         body = str(args.get("body", ""))
-        errors = validate_paper_frontmatter(fm)
+        errors = validate_paper_frontmatter(fm, self.repo_root)
         if not errors:
-            errors.extend(paper_authoring_issues(fm))
+            errors.extend(paper_authoring_issues(fm, self.repo_root))
             errors.extend(paper_debt_data_errors(fm, *self._debt_reference()))
         if not body.strip():
             errors.append("paper.body must be non-empty MDX prose.")
@@ -2351,7 +2621,7 @@ class PhysProofSiteEngine:
         if errors:
             return False, {"ok": False, "error": "validation_failed", "errors": errors, "warnings": warnings}
 
-        mdx = serialize_paper_mdx(fm, body)
+        mdx = serialize_paper_mdx(fm, body, self.repo_root)
         existed = target.exists()
         diff_preview = ""
         if existed:
@@ -2408,30 +2678,14 @@ class PhysProofSiteEngine:
         if target.exists() and not overwrite:
             return False, {"ok": False, "error": "already_exists", "file": target.relative_to(self.repo_root).as_posix()}
 
-        fm: Dict[str, Any] = {
-            "order": args.get("order"),
-            "numeral": args.get("numeral"),
-            "title": args.get("title"),
-            "sessions": args.get("sessions"),
-            "sessionStart": args.get("sessionStart"),
-            "sessionEnd": args.get("sessionEnd"),
-            "epigraph": args.get("epigraph"),
-            "summary": args.get("summary"),
-            "keyMilestone": args.get("keyMilestone"),
-        }
-        if args.get("anchorFile") is not None and str(args.get("anchorFile")).strip():
-            fm["anchorFile"] = str(args["anchorFile"]).strip()
-        if args.get("eraSlug") is not None:
-            fm["eraSlug"] = args["eraSlug"].strip() if isinstance(args["eraSlug"], str) else args["eraSlug"]
-
         warnings: List[str] = []
-        carry_err = self._carry_over_frontmatter(target, fm, JOURNAL_KEY_ORDER, warnings)
-        if carry_err:
-            return False, carry_err
+        fm, fm_err = self._frontmatter_from_args("journal", args, target, warnings)
+        if fm_err or fm is None:
+            return False, fm_err or {"ok": False, "error": "schema_unavailable"}
         body = str(args.get("body", ""))
-        errors = validate_journal_frontmatter(fm)
+        errors = validate_journal_frontmatter(fm, self.repo_root)
         if not errors:
-            errors.extend(journal_authoring_issues(fm))
+            errors.extend(journal_authoring_issues(fm, self.repo_root))
         era_slugs = self._timeline_era_slugs()
         if isinstance(fm.get("eraSlug"), str) and era_slugs and fm["eraSlug"] not in era_slugs:
             errors.append(f"journal.eraSlug {fm['eraSlug']!r} is not an era in timeline-1062.json (known: {sorted(era_slugs)}).")
@@ -2452,7 +2706,7 @@ class PhysProofSiteEngine:
         if errors:
             return False, {"ok": False, "error": "validation_failed", "errors": errors, "warnings": warnings}
 
-        mdx = serialize_journal_mdx(fm, body)
+        mdx = serialize_journal_mdx(fm, body, self.repo_root)
         existed = target.exists()
         diff_preview = ""
         if existed:
@@ -2555,6 +2809,24 @@ class PhysProofSiteEngine:
         paper_slugs = {e["slug"] for e in papers}
         journal_slugs = {e["slug"] for e in journal}
 
+        # Frontmatter is checked against the Zod-generated JSON Schema (see content_schema)
+        schema_sources: Dict[str, str] = {}
+        for collection in CONTENT_COLLECTIONS:
+            try:
+                schema_sources[collection] = schema_source_label(content_schema(collection, self.repo_root)[2], self.repo_root)
+            except ContentSchemaError as exc:
+                errors.append({"file": "src/content.config.ts", "kind": "schema_unavailable", "message": str(exc)})
+        for collection in schema_snapshot_drift(self.repo_root):
+            warnings.append({
+                "file": f"mcp/content-schemas/{collection}.schema.json",
+                "kind": "schema_snapshot_drift",
+                "message": f"Differs from .astro/collections/{collection}.schema.json (the Zod schema changed); run `npm run mcp:sync-schemas` and commit the result.",
+            })
+
+        def _unknown_key_warnings(collection: str, f_rel: str, fm: Dict[str, Any]) -> None:
+            for key in frontmatter_schema_issues(collection, fm, self.repo_root)[1]:
+                warnings.append({"file": f_rel, "kind": "unknown_key", "message": f"{key} is not in the {collection} schema; Astro ignores it."})
+
         # Validate papers
         seen_paper_orders: Dict[int, str] = {}
         module_verdicts, manifests = self._debt_reference()
@@ -2563,13 +2835,15 @@ class PhysProofSiteEngine:
             fm = entry["frontmatter"]
             for pe in entry["parse_errors"]:
                 errors.append({"file": f_rel, "kind": "frontmatter_parse", "message": pe})
-            schema_errs = validate_paper_frontmatter(fm)
-            for ve in schema_errs:
+            # None: the schema could not be loaded (reported once above), so schema-dependent checks are skipped
+            schema_errs = validate_paper_frontmatter(fm, self.repo_root) if "papers" in schema_sources else None
+            for ve in schema_errs or []:
                 errors.append({"file": f_rel, "kind": "schema", "message": ve})
-            if not schema_errs:
+            if schema_errs == []:
+                _unknown_key_warnings("papers", f_rel, fm)
                 for de in paper_debt_data_errors(fm, module_verdicts, manifests):
                     errors.append({"file": f_rel, "kind": "debt_consistency", "message": de})
-                for ai in paper_authoring_issues(fm):
+                for ai in paper_authoring_issues(fm, self.repo_root):
                     warnings.append({"file": f_rel, "kind": "authoring", "message": ai})
             ord_v = fm.get("order")
             if _is_number(ord_v):
@@ -2614,11 +2888,12 @@ class PhysProofSiteEngine:
             fm = entry["frontmatter"]
             for pe in entry["parse_errors"]:
                 errors.append({"file": f_rel, "kind": "frontmatter_parse", "message": pe})
-            j_schema_errs = validate_journal_frontmatter(fm)
-            for ve in j_schema_errs:
+            j_schema_errs = validate_journal_frontmatter(fm, self.repo_root) if "journal" in schema_sources else None
+            for ve in j_schema_errs or []:
                 errors.append({"file": f_rel, "kind": "schema", "message": ve})
-            if not j_schema_errs:
-                for ai in journal_authoring_issues(fm):
+            if j_schema_errs == []:
+                _unknown_key_warnings("journal", f_rel, fm)
+                for ai in journal_authoring_issues(fm, self.repo_root):
                     warnings.append({"file": f_rel, "kind": "authoring", "message": ai})
             ord_v = fm.get("order")
             if _is_number(ord_v):
@@ -2705,6 +2980,7 @@ class PhysProofSiteEngine:
                 "json_shards": shards_checked,
                 "lean_modules_mapped": len(path_shards),
             },
+            "schema_sources": schema_sources,
             "error_count": len(errors),
             "warning_count": len(warnings),
             "errors": errors[:100],
@@ -3088,6 +3364,70 @@ def _tool_spec(
     }
 
 
+# Descriptions for the write tools' frontmatter fields. Documentation only: the field list, types,
+# required fields and constraints come from the Zod schema (content_schema), so a field added in
+# src/content.config.ts appears here without an edit; give it a description when convenient.
+CONTENT_FIELD_DOCS: Dict[str, Dict[str, str]] = {
+    "papers": {
+        "order": "Display sort order.",
+        "number": "Two-digit paper number string (e.g. '09').",
+        "sessions": "Session span (e.g. '801–1062').",
+        "legacySlug": "Archived Papers/<legacySlug>/ directory name.",
+        "epistemicVerdict": "Worst debt wins: 'pure' needs 0 axioms and 0 sorrys; 'axiom_backed' needs axioms > 0 and 0 sorrys; any sorrys need 'open_sorry' or 'permanent'. No listed anchor may have a worse modules-index verdict.",
+        "verdictLabel": "Chip text; any 'N axioms' / 'N sorrys' it states must equal debtSummary.",
+        "anchorModules": "Lean anchors (at least one); line is a 1-based line number in file.",
+        "debtSummary": "Must equal the Papers/<legacySlug> manifest in papers-archive.json when one exists; otherwise anchors must equal the number of anchorModules.",
+        "shelfTopic": "Optional one-line topic for the home-page shelf card (default: the first two tags).",
+        "shelfTag": "Optional chip text for the home-page shelf card (default: verdictLabel).",
+    },
+    "journal": {
+        "numeral": "Roman numeral (e.g. 'XI').",
+        "sessions": "Session span label (e.g. '900–1062').",
+        "anchorFile": "Optional primary Lean anchor path.",
+        "eraSlug": "Optional era slug from timeline-1062.json (e.g. 'era-9-synthesis'); links the era on /live and in search. Omit for non-era chapters.",
+    },
+}
+# Write-tool arguments that are not frontmatter fields.
+WRITE_TOOL_ONLY_KEYS = frozenset({"slug", "body", "dry_run", "overwrite", "strict_anchors"})
+
+
+def _inline_schema_refs(node: Any, root: Dict[str, Any]) -> Any:
+    """Copy of a schema node with local $refs inlined (tool inputSchemas carry no definitions)."""
+    node = _deref_schema(node, root)
+    out: Dict[str, Any] = {}
+    for key, val in node.items():
+        if key in ("properties", "definitions") and isinstance(val, dict):
+            out[key] = {k: _inline_schema_refs(v, root) for k, v in val.items()}
+        elif key in ("items", "additionalProperties") and isinstance(val, dict):
+            out[key] = _inline_schema_refs(val, root)
+        elif key == "anyOf" and isinstance(val, list):
+            out[key] = [_inline_schema_refs(v, root) for v in val]
+        else:
+            out[key] = json.loads(json.dumps(val))
+    return out
+
+
+def content_tool_fields(collection: str, repo_root: Optional[pathlib.Path] = None) -> Tuple[Dict[str, Any], List[str]]:
+    """inputSchema properties and required names of a write tool's frontmatter fields, from the Zod schema."""
+    try:
+        obj, doc, _ = content_schema(collection, repo_root)
+    except ContentSchemaError as exc:
+        sys.stderr.write(f"[{SERVER_NAME}] WARNING: {exc}\n")
+        return {}, []
+    props: Dict[str, Any] = {}
+    for key, sub in obj["properties"].items():
+        if key in SCHEMA_META_KEYS:
+            continue
+        spec = _inline_schema_refs(sub, doc)
+        if CONTENT_FIELD_DOCS[collection].get(key):
+            spec["description"] = CONTENT_FIELD_DOCS[collection][key]
+        props[key] = spec
+    return props, [k for k in obj.get("required") or [] if k not in SCHEMA_META_KEYS]
+
+
+_PAPER_FIELDS, _PAPER_REQUIRED = content_tool_fields("papers")
+_JOURNAL_FIELDS, _JOURNAL_REQUIRED = content_tool_fields("journal")
+
 TOOLS_SPEC: List[Dict[str, Any]] = [
     _tool_spec(
         "site_status",
@@ -3174,58 +3514,16 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
     _tool_spec(
         "site_write_paper",
         "Create or Update Flagship Paper MDX",
-        "Create or update a Flagship MDX paper in src/content/papers/<slug>.mdx with strict Zod-matching frontmatter validation, honest-debt consistency rules (verdict vs. debtSummary, anchor module verdicts, archive manifest), KaTeX balance check, path-traversal guard, and optional dry_run preview.",
+        "Create or update a Flagship MDX paper in src/content/papers/<slug>.mdx with frontmatter validated against the Zod schema (fields and types below are generated from src/content.config.ts), honest-debt consistency rules (verdict vs. debtSummary, anchor module verdicts, archive manifest), KaTeX balance check, path-traversal guard, and optional dry_run preview.",
         {
             "slug": {"type": "string", "description": "Lowercase kebab-case slug (e.g. 'spectral-gap-note')."},
-            "order": {"type": "integer", "description": "Display sort order."},
-            "number": {"type": "string", "description": "Two-digit paper number string (e.g. '09')."},
-            "title": {"type": "string"},
-            "subtitle": {"type": "string"},
-            "abstract": {"type": "string"},
-            "sessions": {"type": "string", "description": "Session span (e.g. '801–1062')."},
-            "legacySlug": {"type": "string", "description": "Archived Papers/<legacySlug>/ directory name."},
-            "epistemicVerdict": {
-                "type": "string",
-                "enum": list(VALID_VERDICTS),
-                "description": "Worst debt wins: 'pure' needs 0 axioms and 0 sorrys; 'axiom_backed' needs axioms > 0 and 0 sorrys; any sorrys need 'open_sorry' or 'permanent'. No listed anchor may have a worse modules-index verdict.",
-            },
-            "verdictLabel": {"type": "string", "description": "Chip text; any 'N axioms' / 'N sorrys' it states must equal debtSummary."},
-            "anchorModules": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "module": {"type": "string"},
-                        "file": {"type": "string"},
-                        "line": {"type": "integer"},
-                        "note": {"type": "string"},
-                    },
-                    "required": ["module", "file", "note"],
-                },
-            },
-            "debtSummary": {
-                "type": "object",
-                "description": "Must equal the Papers/<legacySlug> manifest in papers-archive.json when one exists; otherwise anchors must equal the number of anchorModules.",
-                "properties": {
-                    "anchors": {"type": "integer"},
-                    "closure": {"type": "integer"},
-                    "axioms": {"type": "integer"},
-                    "sorrys": {"type": "integer"},
-                },
-                "required": ["anchors", "closure", "axioms", "sorrys"],
-            },
-            "tags": {"type": "array", "items": {"type": "string"}},
-            "shelfTopic": {"type": "string", "description": "Optional one-line topic for the home-page shelf card (default: the first two tags)."},
-            "shelfTag": {"type": "string", "description": "Optional chip text for the home-page shelf card (default: verdictLabel)."},
+            **_PAPER_FIELDS,
             "body": {"type": "string", "description": "Markdown body with optional KaTeX math. MDX code is rejected: no import/export, no {expressions} outside math, only plain tags (div, span, p, em, strong, code, ...) with at most a class attribute; write literal braces as &#123; / &#125;."},
             "dry_run": {"type": "boolean", "description": "Preview generated MDX and diff without writing to disk (default: false)."},
             "overwrite": {"type": "boolean", "description": "Allow replacing an existing slug (default: false)."},
             "strict_anchors": {"type": "boolean", "description": "Fail if any anchorModules[].file is absent from static Lean shards (default: false)."},
         },
-        required=[
-            "slug", "order", "number", "title", "subtitle", "abstract", "sessions",
-            "legacySlug", "epistemicVerdict", "verdictLabel", "anchorModules", "debtSummary", "tags", "body",
-        ],
+        required=["slug", *_PAPER_REQUIRED, "body"],
         read_only=False,
         destructive=True,
         idempotent=False,
@@ -3233,29 +3531,16 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
     _tool_spec(
         "site_write_journal_chapter",
         "Create or Update Era Journal Chapter MDX",
-        "Create or update an Era Journal MDX chapter in src/content/journal/<slug>.mdx with strict schema validation, KaTeX check, path-traversal guard, and optional dry_run preview.",
+        "Create or update an Era Journal MDX chapter in src/content/journal/<slug>.mdx with frontmatter validated against the Zod schema (fields generated from src/content.config.ts), KaTeX check, path-traversal guard, and optional dry_run preview.",
         {
             "slug": {"type": "string", "description": "Lowercase kebab-case slug (e.g. '11-epilogue')."},
-            "order": {"type": "integer"},
-            "numeral": {"type": "string", "description": "Roman numeral (e.g. 'XI')."},
-            "title": {"type": "string"},
-            "sessions": {"type": "string", "description": "Session span label (e.g. '900–1062')."},
-            "sessionStart": {"type": "integer"},
-            "sessionEnd": {"type": "integer"},
-            "epigraph": {"type": "string"},
-            "summary": {"type": "string"},
-            "keyMilestone": {"type": "string"},
-            "anchorFile": {"type": "string", "description": "Optional primary Lean anchor path."},
-            "eraSlug": {"type": "string", "description": "Optional era slug from timeline-1062.json (e.g. 'era-9-synthesis'); links the era on /live and in search. Omit for non-era chapters."},
+            **_JOURNAL_FIELDS,
             "body": {"type": "string", "description": "Markdown chapter body with optional KaTeX math (same MDX safety rules as site_write_paper)."},
             "dry_run": {"type": "boolean", "description": "Preview generated MDX and diff without writing to disk (default: false)."},
             "overwrite": {"type": "boolean", "description": "Allow replacing an existing slug (default: false)."},
             "strict_anchors": {"type": "boolean", "description": "Fail if anchorFile is absent from static Lean shards (default: false)."},
         },
-        required=[
-            "slug", "order", "numeral", "title", "sessions", "sessionStart", "sessionEnd",
-            "epigraph", "summary", "keyMilestone", "body",
-        ],
+        required=["slug", *_JOURNAL_REQUIRED, "body"],
         read_only=False,
         destructive=True,
         idempotent=False,
@@ -4927,7 +5212,7 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
 
             # Updates keep frontmatter keys the tool does not manage (comments are reported as dropped)
             pi_path.write_text(folded.replace("\ntags:", '\nreviewedBy: "placeholder-reviewer" # added by hand\nreviewFlags:\n  - spelling\ntags:', 1), encoding="utf-8")
-            upd_args = {k: v for k, v in pi_fm.items() if k in PAPER_KEY_ORDER}
+            upd_args = {k: v for k, v in pi_fm.items() if k in content_fields("papers", tmp_root)}
             upd_args.update({"slug": "proof-indigestion", "body": pi_body, "overwrite": True})
             ok_up, up = engine.site_write_paper({**upd_args, "dry_run": True})
             _assert(ok_up and any("reviewedBy" in w for w in up["warnings"]) and any("comment" in w for w in up["warnings"]), f"update warnings missing: {up}")
@@ -4951,6 +5236,64 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
             pi_path.write_bytes(pi_orig)
 
         check("YAML frontmatter: block scalars, comments, flow lists, Zod-parity types, unknown keys kept on update", t_frontmatter_yaml)
+
+        # 5c. Zod is the single schema source: snapshot == astro sync output, tool inputSchemas == schema
+        def t_schema_parity() -> None:
+            drift = schema_snapshot_drift(repo_root)
+            _assert(not drift, f"mcp/content-schemas differs from the Zod-generated .astro/collections for {drift}: run `npm run mcp:sync-schemas` and commit")
+            have_generated = all(astro_schema_path(repo_root, c).is_file() for c in CONTENT_COLLECTIONS)
+            _assert(have_generated or not os.environ.get("CI"), "CI: .astro/collections/*.schema.json missing; run the build (or astro sync) before the self-test")
+            if not have_generated:
+                print("  [NOTE] .astro/collections not generated yet; snapshot/Zod drift not checked (run `npx astro sync`).")
+            for collection in CONTENT_COLLECTIONS:
+                _load_schema_document(snapshot_schema_path(collection))
+            for tool_name, collection in (("site_write_paper", "papers"), ("site_write_journal_chapter", "journal")):
+                spec = next(t for t in TOOLS_SPEC if t["name"] == tool_name)["inputSchema"]
+                obj, doc, _ = content_schema(collection)
+                fields = {k for k in obj["properties"] if k not in SCHEMA_META_KEYS}
+                required = {k for k in obj.get("required") or [] if k not in SCHEMA_META_KEYS}
+                _assert(set(spec["properties"]) - WRITE_TOOL_ONLY_KEYS == fields, f"{tool_name} fields differ from the {collection} schema")
+                _assert(set(spec["required"]) - WRITE_TOOL_ONLY_KEYS == required and {"slug", "body"} <= set(spec["required"]), f"{tool_name} required fields differ from the {collection} schema")
+                for key in fields:
+                    tool_prop = {k: v for k, v in spec["properties"][key].items() if k != "description"}
+                    zod_prop = {k: v for k, v in _inline_schema_refs(obj["properties"][key], doc).items() if k != "description"}
+                    _assert(tool_prop == zod_prop, f"{tool_name}.{key} inputSchema {tool_prop} differs from the Zod schema {zod_prop}")
+
+            # The checker follows Zod: integers may be written 3.0, unknown keys are notes, not errors
+            _assert(json_schema_issues(3.0, {"type": "integer", "minimum": 0}, {}, "x") == ([], []), "3.0 rejected as an integer")
+            _assert(json_schema_issues(2.5, {"type": "integer"}, {}, "x")[0] and json_schema_issues(-1, {"type": "integer", "minimum": 0}, {}, "x")[0], "integer rules not enforced")
+            obj_schema = {"type": "object", "properties": {"a": {"type": "string", "minLength": 1}}, "required": ["a"], "additionalProperties": False}
+            e_o, u_o = json_schema_issues({"a": "", "b": 1}, obj_schema, {}, "x")
+            _assert(e_o == ["x.a must be a non-empty string."] and u_o == ["x.b"], f"object rules wrong: {e_o} {u_o}")
+            _assert(not json_schema_issues(None, {"anyOf": [{"type": "string"}, {"type": "null"}]}, {}, "x")[0], "anyOf not supported")
+            try:
+                _check_schema_keywords({"type": "string", "format": "email"}, "probe")
+                raise AssertionError("unsupported JSON Schema keyword accepted silently")
+            except ContentSchemaError:
+                pass
+
+            # A field added to the Zod schema is accepted, validated and written with no Python change
+            gen_dir = tmp_root / ".astro" / "collections"
+            gen_dir.mkdir(parents=True)
+            try:
+                paper_doc = json.loads(snapshot_schema_path("papers").read_text(encoding="utf-8"))
+                paper_obj = _deref_schema(paper_doc, paper_doc)
+                paper_obj["properties"]["reviewNote"] = {"type": "string", "minLength": 1}
+                (gen_dir / "papers.schema.json").write_text(json.dumps(paper_doc), encoding="utf-8")
+                shutil.copy2(snapshot_schema_path("journal"), gen_dir / "journal.schema.json")
+                _assert("reviewNote" in content_tool_fields("papers", tmp_root)[0], "new Zod field missing from the derived inputSchema")
+                ok_rc, rc = engine.site_read_content("papers", "proof-indigestion")
+                new_args = {k: v for k, v in rc["frontmatter"].items() if k in content_fields("papers", tmp_root)}
+                new_args.update({"slug": "schema-new-field", "body": "Body text.", "dry_run": True, "reviewNote": "checked"})
+                new_args["order"] = 77
+                ok_nf, nf = engine.site_write_paper(new_args)
+                _assert(ok_nf and 'reviewNote: "checked"' in nf["preview"], f"new Zod field not written: {nf}")
+                ok_ne, ne = engine.site_write_paper({**new_args, "reviewNote": ""})
+                _assert(not ok_ne and any("reviewNote" in e for e in ne["errors"]), "new field's Zod constraint not enforced")
+            finally:
+                shutil.rmtree(tmp_root / ".astro")
+
+        check("Zod single source: schema snapshot matches astro sync, write-tool inputSchemas derived from it", t_schema_parity)
 
         # 6. Live Ephemeral Streamable HTTP MCP + REST + OpenAPI + Agent Manifest + SSE + Security Guardrails
         def t_http_and_security() -> None:
@@ -5223,6 +5566,11 @@ def main() -> None:
         help="Print copy-pasteable MCP client configuration JSON",
     )
     parser.add_argument("--self-test", action="store_true", help="Run isolated self-test suite (zero mutation)")
+    parser.add_argument(
+        "--sync-schemas",
+        action="store_true",
+        help="Copy the Zod-generated .astro/collections/*.schema.json into mcp/content-schemas/ (run `npx astro sync` first)",
+    )
     args = parser.parse_args()
 
     if args.print_config:
@@ -5233,6 +5581,9 @@ def main() -> None:
 
     if args.self_test:
         sys.exit(run_self_test(repo_root))
+
+    if args.sync_schemas:
+        sys.exit(sync_schema_snapshot(repo_root))
 
     engine = PhysProofSiteEngine(repo_root=repo_root)
 
