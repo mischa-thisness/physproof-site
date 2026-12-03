@@ -21,10 +21,10 @@
     "mcp:test": "python mcp/physproof_site_mcp.py --self-test"
   },
   "dependencies": {
-    "@astrojs/mdx": "^4.3.0",
-    "@astrojs/react": "^4.3.0",
+    "@astrojs/mdx": "^8.1.6",
+    "@astrojs/react": "^7.1.9",
     "@tailwindcss/vite": "^4.1.0",
-    "astro": "^5.10.0",
+    "astro": "^7.4.14",
     "katex": "^0.16.21",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
@@ -36,7 +36,7 @@
   "devDependencies": {
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
-    "esbuild": "^0.25.12",
+    "esbuild": "^0.28.2",
     "typescript": "^5.8.0"
   }
 }
