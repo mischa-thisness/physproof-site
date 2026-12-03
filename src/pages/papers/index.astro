@@ -2,6 +2,7 @@
 import { getCollection } from 'astro:content';
 import MonographLayout from '../../layouts/MonographLayout.astro';
 import { getPapersArchive } from '../../lib/ledger';
+import { numberWord } from '../../lib/site-index';
 
 const papers = (await getCollection('papers')).sort((a, b) => a.data.order - b.data.order);
 const archive = getPapersArchive();
@@ -17,8 +18,8 @@ const verdictClass = (v: string) =>
 ---
 
 <MonographLayout
-  title="Flagship Papers (08) — PhysProof Monograph"
-  description="Eight newly distilled research monographs from PhysProof-early with KaTeX typesetting, honest-debt manifests, and clickable Lean 4 module anchors."
+  title={`Flagship Papers (${String(papers.length).padStart(2, '0')}) — PhysProof Monograph`}
+  description={`${numberWord(papers.length)} newly distilled research monographs from PhysProof-early with KaTeX typesetting, honest-debt manifests, and clickable Lean 4 module anchors.`}
   activeNav="papers"
 >
   <section class="border-b border-[var(--rule)] bg-[var(--surface)]/50">

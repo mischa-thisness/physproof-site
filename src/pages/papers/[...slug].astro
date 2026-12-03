@@ -32,7 +32,9 @@ const verdictClass =
 // Provenance of the debt figures. The rail only says they match the manifest when
 // all four equal the Papers/<legacySlug> entry in public/data/papers-archive.json.
 const debtRef = loadDebtReferenceData();
-const snapshotDate = getLedger().corpus.snapshot_date;
+const { snapshot_date: snapshotDate, lean_toolchain: leanToolchain } = getLedger().corpus;
+const citationUrl = new URL(`/papers/${entry.id}/`, Astro.site ?? 'https://physproof.thisness.us').href;
+const citationNote = `${leanToolchain.replace(/\s*\+.*$/, '')} verified snapshot ${snapshotDate}`;
 const manifest = debtRef.manifests.get(entry.data.legacySlug);
 const debt = entry.data.debtSummary;
 const hasManifest = Boolean(manifest);
@@ -160,6 +162,8 @@ const anchorRows = entry.data.anchorModules.map((am) => ({ ...am, verdict: debtR
             title={entry.data.title}
             subtitle={entry.data.subtitle}
             sessions={entry.data.sessions}
+            url={citationUrl}
+            note={citationNote}
           />
 
           <!-- Legacy Archive Cross-Reference -->

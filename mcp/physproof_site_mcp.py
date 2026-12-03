@@ -92,6 +92,8 @@ SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}$")
 VALID_VERDICTS = ("pure", "axiom_backed", "open_sorry", "permanent")
 # Worst debt wins, in the precedence scripts/extract-early.py uses for modules.
 VERDICT_RANK = {"pure": 0, "axiom_backed": 1, "permanent": 2, "open_sorry": 3}
+# Optional paper frontmatter (home-page shelf overrides), mirrored from src/content.config.ts.
+PAPER_OPTIONAL_STR_FIELDS = ("shelfTopic", "shelfTag")
 LABEL_AXIOMS_RE = re.compile(r"(\d+)\s+axioms?\b", re.I)
 LABEL_SORRYS_RE = re.compile(r"(\d+)\s+(?:(?:permanent/open|open/permanent|permanent|open)\s+)?sorrys?\b", re.I)
 STATIC_ROUTES = [
@@ -594,10 +596,12 @@ def serialize_paper_mdx(fm: Dict[str, Any], body: str) -> str:
             f"  axioms: {int(ds['axioms'])}",
             f"  sorrys: {int(ds['sorrys'])}",
             f"tags: {json.dumps([str(t) for t in fm['tags']], ensure_ascii=False)}",
-            "---",
-            "",
         ]
     )
+    for opt in PAPER_OPTIONAL_STR_FIELDS:
+        if fm.get(opt):
+            lines.append(f"{opt}: {_yaml_quote(fm[opt])}")
+    lines.extend(["---", ""])
     clean_body = body.replace("\r\n", "\n").lstrip("\n").rstrip() + "\n"
     return "\n".join(lines) + clean_body
 
@@ -617,6 +621,8 @@ def serialize_journal_mdx(fm: Dict[str, Any], body: str) -> str:
     ]
     if fm.get("anchorFile"):
         lines.append(f"anchorFile: {_yaml_quote(fm['anchorFile'])}")
+    if fm.get("eraSlug"):
+        lines.append(f"eraSlug: {_yaml_quote(fm['eraSlug'])}")
     lines.extend(["---", ""])
     clean_body = body.replace("\r\n", "\n").lstrip("\n").rstrip() + "\n"
     return "\n".join(lines) + clean_body
@@ -678,6 +684,10 @@ def validate_paper_frontmatter(fm: Dict[str, Any]) -> List[str]:
     tags = fm.get("tags")
     if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
         errs.append("paper.tags must be a list of non-empty strings.")
+    for opt in PAPER_OPTIONAL_STR_FIELDS:
+        if opt in fm and fm[opt] is not None:
+            if not isinstance(fm[opt], str) or not fm[opt]:
+                errs.append(f"paper.{opt}, when present, must be a non-empty string.")
     if not errs:
         errs.extend(paper_debt_count_errors(fm))
     return errs
@@ -769,6 +779,9 @@ def validate_journal_frontmatter(fm: Dict[str, Any]) -> List[str]:
     if "anchorFile" in fm and fm["anchorFile"] is not None:
         if not isinstance(fm["anchorFile"], str) or not fm["anchorFile"].strip():
             errs.append("journal.anchorFile, when present, must be a non-empty string.")
+    if "eraSlug" in fm and fm["eraSlug"] is not None:
+        if not isinstance(fm["eraSlug"], str) or not SLUG_RE.fullmatch(fm["eraSlug"]):
+            errs.append("journal.eraSlug, when present, must match ^[a-z0-9][a-z0-9-]{0,80}$ (a timeline-1062.json era slug).")
     return errs
 
 
@@ -1204,6 +1217,12 @@ class PhysProofSiteEngine:
 
     def _load_timeline(self) -> Dict[str, Any]:
         return self._read_json_cached(self.data_root / "timeline-1062.json") or {}
+
+    def _timeline_era_slugs(self) -> set:
+        eras = self._load_timeline().get("eras")
+        if not isinstance(eras, list):
+            return set()
+        return {e["slug"] for e in eras if isinstance(e, dict) and isinstance(e.get("slug"), str)}
 
     def _load_papers_archive(self) -> Dict[str, Any]:
         return self._read_json_cached(self.data_root / "papers-archive.json") or {"total": 0, "papers": []}
@@ -1648,6 +1667,8 @@ class PhysProofSiteEngine:
                     "verdictLabel": e["frontmatter"].get("verdictLabel"),
                     "debtSummary": e["frontmatter"].get("debtSummary"),
                     "tags": e["frontmatter"].get("tags", []),
+                    "shelfTopic": e["frontmatter"].get("shelfTopic"),
+                    "shelfTag": e["frontmatter"].get("shelfTag"),
                     "route": e["route"],
                     "file": e["file"],
                     "words": e["words"],
@@ -1667,6 +1688,7 @@ class PhysProofSiteEngine:
                     "sessionEnd": e["frontmatter"].get("sessionEnd"),
                     "keyMilestone": e["frontmatter"].get("keyMilestone"),
                     "anchorFile": e["frontmatter"].get("anchorFile"),
+                    "eraSlug": e["frontmatter"].get("eraSlug"),
                     "route": e["route"],
                     "file": e["file"],
                     "words": e["words"],
@@ -1751,6 +1773,9 @@ class PhysProofSiteEngine:
             "debtSummary": args.get("debtSummary"),
             "tags": args.get("tags"),
         }
+        for opt in PAPER_OPTIONAL_STR_FIELDS:
+            if args.get(opt) is not None:
+                fm[opt] = args[opt].strip() if isinstance(args[opt], str) else args[opt]
         body = str(args.get("body", ""))
         errors = validate_paper_frontmatter(fm)
         if not errors:
@@ -1845,9 +1870,14 @@ class PhysProofSiteEngine:
         }
         if args.get("anchorFile") is not None and str(args.get("anchorFile")).strip():
             fm["anchorFile"] = str(args["anchorFile"]).strip()
+        if args.get("eraSlug") is not None:
+            fm["eraSlug"] = args["eraSlug"].strip() if isinstance(args["eraSlug"], str) else args["eraSlug"]
 
         body = str(args.get("body", ""))
         errors = validate_journal_frontmatter(fm)
+        era_slugs = self._timeline_era_slugs()
+        if isinstance(fm.get("eraSlug"), str) and era_slugs and fm["eraSlug"] not in era_slugs:
+            errors.append(f"journal.eraSlug {fm['eraSlug']!r} is not an era in timeline-1062.json (known: {sorted(era_slugs)}).")
         if not body.strip():
             errors.append("journal.body must be non-empty MDX prose.")
         errors.extend(check_katex_balance(body))
@@ -1974,6 +2004,10 @@ class PhysProofSiteEngine:
 
         # Validate journal chapters
         seen_journal_orders: Dict[int, str] = {}
+        # The home page, header search, /live and the chronicle derive their era lists from journal
+        # eraSlug, so each timeline era needs exactly one chapter and every eraSlug must be a real era.
+        timeline_eras = self._timeline_era_slugs()
+        seen_era_slugs: Dict[str, str] = {}
         for entry in journal:
             f_rel = entry["file"]
             fm = entry["frontmatter"]
@@ -1989,6 +2023,13 @@ class PhysProofSiteEngine:
             af = fm.get("anchorFile")
             if isinstance(af, str) and af not in path_shards:
                 errors.append({"file": f_rel, "kind": "broken_anchor", "message": f"anchorFile missing from static Lean snapshot: {af}"})
+            era_slug = fm.get("eraSlug")
+            if isinstance(era_slug, str):
+                if timeline_eras and era_slug not in timeline_eras:
+                    errors.append({"file": f_rel, "kind": "unknown_era", "message": f"eraSlug {era_slug!r} is not an era in timeline-1062.json."})
+                if era_slug in seen_era_slugs:
+                    errors.append({"file": f_rel, "kind": "duplicate_era", "message": f"eraSlug {era_slug!r} is also used by {seen_era_slugs[era_slug]}."})
+                seen_era_slugs[era_slug] = f_rel
 
             raw_body = parse_frontmatter((self.repo_root / f_rel).read_text(encoding="utf-8", errors="replace"))[1]
             for ke in check_katex_balance(raw_body):
@@ -1996,6 +2037,9 @@ class PhysProofSiteEngine:
             for se in check_mdx_body_safety(raw_body):
                 errors.append({"file": f_rel, "kind": "unsafe_mdx", "message": se})
             self._check_internal_links(f_rel, raw_body, paper_slugs, journal_slugs, path_shards, _lean_line_count, errors, warnings)
+
+        for missing_era in sorted(timeline_eras - set(seen_era_slugs)):
+            errors.append({"file": "src/content/journal", "kind": "missing_era_chapter", "message": f"No journal chapter has eraSlug {missing_era!r}; /live and the chronicle cannot link that era."})
 
         # Validate JSON data shards & static API artifacts
         shards_checked = 0
@@ -2526,6 +2570,8 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                 "required": ["anchors", "closure", "axioms", "sorrys"],
             },
             "tags": {"type": "array", "items": {"type": "string"}},
+            "shelfTopic": {"type": "string", "description": "Optional one-line topic for the home-page shelf card (default: the first two tags)."},
+            "shelfTag": {"type": "string", "description": "Optional chip text for the home-page shelf card (default: verdictLabel)."},
             "body": {"type": "string", "description": "Markdown body with optional KaTeX math. MDX code is rejected: no import/export, no {expressions} outside math, only plain tags (div, span, p, em, strong, code, ...) with at most a class attribute; write literal braces as &#123; / &#125;."},
             "dry_run": {"type": "boolean", "description": "Preview generated MDX and diff without writing to disk (default: false)."},
             "overwrite": {"type": "boolean", "description": "Allow replacing an existing slug (default: false)."},
@@ -2555,6 +2601,7 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             "summary": {"type": "string"},
             "keyMilestone": {"type": "string"},
             "anchorFile": {"type": "string", "description": "Optional primary Lean anchor path."},
+            "eraSlug": {"type": "string", "description": "Optional era slug from timeline-1062.json (e.g. 'era-9-synthesis'); links the era on /live and in search. Omit for non-era chapters."},
             "body": {"type": "string", "description": "Markdown chapter body with optional KaTeX math (same MDX safety rules as site_write_paper)."},
             "dry_run": {"type": "boolean", "description": "Preview generated MDX and diff without writing to disk (default: false)."},
             "overwrite": {"type": "boolean", "description": "Allow replacing an existing slug (default: false)."},
@@ -3800,6 +3847,16 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             }
             ok, j_cr = engine.site_write_journal_chapter(j_args)
             _assert(ok and j_cr["action"] == "created", "journal create failed")
+
+            # Optional derived-list fields: shelfTopic/shelfTag on papers, eraSlug on chapters (must be a timeline era)
+            ok_sh, sh = engine.site_write_paper({**paper_args, "slug": "shelf-fields", "shelfTopic": "Sandbox Topic", "shelfTag": "Sandbox Tag", "dry_run": True})
+            _assert(ok_sh and 'shelfTopic: "Sandbox Topic"' in sh["preview"] and 'shelfTag: "Sandbox Tag"' in sh["preview"], "paper shelfTopic/shelfTag not serialized!")
+            ok_she, she = engine.site_write_paper({**paper_args, "slug": "shelf-empty", "shelfTopic": "", "dry_run": True})
+            _assert(not ok_she and she["error"] == "validation_failed", "empty shelfTopic not rejected!")
+            ok_era, era = engine.site_write_journal_chapter({**j_args, "slug": "98-era-field", "eraSlug": "era-9-synthesis", "dry_run": True})
+            _assert(ok_era and 'eraSlug: "era-9-synthesis"' in era["preview"], "journal eraSlug not serialized!")
+            ok_bera, bera = engine.site_write_journal_chapter({**j_args, "slug": "98-bad-era", "eraSlug": "era-99-nowhere", "dry_run": True})
+            _assert(not ok_bera and bera["error"] == "validation_failed", "unknown journal eraSlug not rejected!")
 
             # Path traversal & invalid schema rejection
             ok_bad1, err1 = engine.site_write_paper({**paper_args, "slug": "../escape"})

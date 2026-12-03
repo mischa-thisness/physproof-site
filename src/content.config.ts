@@ -29,6 +29,9 @@ const papers = defineCollection({
       sorrys: z.number().int().nonnegative(),
     }),
     tags: z.array(z.string()),
+    // Optional home-page shelf overrides; the shelf falls back to the first two tags and verdictLabel.
+    shelfTopic: z.string().min(1).optional(),
+    shelfTag: z.string().min(1).optional(),
   }).superRefine((paper, ctx) => {
     // Honest-debt consistency: the verdict, its label and the debt counts must agree with
     // each other and with public/data (mirrored in mcp/physproof_site_mcp.py).
@@ -52,6 +55,8 @@ const journal = defineCollection({
     summary: z.string(),
     keyMilestone: z.string(),
     anchorFile: z.string().optional(),
+    // Era slug in public/data/timeline-1062.json (e.g. 'era-1-genesis'); omitted for non-era chapters.
+    eraSlug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,80}$/).optional(),
   }),
 });
 

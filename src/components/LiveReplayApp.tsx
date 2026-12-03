@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Pause, RotateCcw, SkipForward, ArrowRight } from 'lucide-react';
+import type { EraLink } from '../lib/site-index';
 
 interface EraDef {
   lo: number;
@@ -49,22 +50,15 @@ interface TimelineData {
   events: FeedEvent[];
 }
 
-const ERA_JOURNAL_SLUG: Record<string, string> = {
-  'era-1-genesis': '01-genesis',
-  'era-2-overreach': '02-overreach',
-  'era-3-roadmap': '03-roadmap',
-  'era-4-operators': '04-operators',
-  'era-5-honest-count': '05-honest-count',
-  'era-6-walls': '06-walls',
-  'era-7-lucidity': '07-lucidity',
-  'era-8-in-house': '08-in-house',
-  'era-9-synthesis': '09-synthesis',
-};
+interface Props {
+  /** Journal chapters with an eraSlug (built from the collection in live.astro). */
+  eras: EraLink[];
+}
 
 const SPEEDS = [1, 4, 12, 30] as const;
 const TIMELINE_URL = '/data/timeline-1062.json';
 
-export default function LiveReplayApp() {
+export default function LiveReplayApp({ eras }: Props) {
   const [data, setData] = useState<TimelineData | null>(null);
   const [session, setSession] = useState<number>(1062);
   const [playing, setPlaying] = useState<boolean>(false);
@@ -110,6 +104,8 @@ export default function LiveReplayApp() {
   useEffect(() => {
     if (playing && data && session >= data.maxSession) setPlaying(false);
   }, [playing, data, session]);
+
+  const eraChapter = useMemo(() => new Map(eras.map((e) => [e.eraSlug, e.journalSlug])), [eras]);
 
   const currentEra = useMemo(() => {
     if (!data) return null;
@@ -466,7 +462,7 @@ export default function LiveReplayApp() {
             <p className="font-serif-editorial text-lg text-[var(--ink)] m-0">{activeMilestone.note}</p>
           </div>
           <a
-            href={`/journal/${ERA_JOURNAL_SLUG[currentEra.slug] || '01-genesis'}`}
+            href={eraChapter.has(currentEra.slug) ? `/journal/${eraChapter.get(currentEra.slug)}` : '/journal'}
             className="shrink-0 px-4 py-2 border border-[var(--ink)] text-xs font-mono-coord uppercase tracking-wider text-[var(--ink)] hover:bg-[var(--ink)] hover:text-[var(--ground)] no-underline flex items-center gap-2 transition-colors"
           >
             <span>Read Era Chapter</span>

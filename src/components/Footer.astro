@@ -1,4 +1,9 @@
 ---
+import { getLedger } from '../lib/ledger';
+import { getPapers } from '../lib/site-index';
+
+const { corpus, headline } = getLedger();
+const paperCount = String((await getPapers()).length).padStart(2, '0');
 ---
 <footer class="mt-20 border-t border-[var(--rule)] bg-[var(--surface)]/60">
   <div class="swiss-wrap py-10 grid grid-cols-1 md:grid-cols-12 gap-8 text-sm">
@@ -16,8 +21,8 @@
     <div class="md:col-span-3 space-y-2">
       <div class="swiss-kicker">Exhibition Surfaces</div>
       <ul class="list-none m-0 p-0 space-y-1.5 text-[var(--ink-2)]">
-        <li><a href="/papers" class="hover:text-[var(--accent)] no-underline text-inherit">Flagship Papers (08)</a></li>
-        <li><a href="/papers/archive" class="hover:text-[var(--accent)] no-underline text-inherit">Legacy Papers Archive (30)</a></li>
+        <li><a href="/papers" class="hover:text-[var(--accent)] no-underline text-inherit">Flagship Papers ({paperCount})</a></li>
+        <li><a href="/papers/archive" class="hover:text-[var(--accent)] no-underline text-inherit">Legacy Papers Archive ({headline.papers_legacy})</a></li>
         <li><a href="/journal" class="hover:text-[var(--accent)] no-underline text-inherit">Era Journal (001–1062)</a></li>
         <li><a href="/live" class="hover:text-[var(--accent)] no-underline text-inherit">1,062-Session Playback</a></li>
       </ul>
@@ -26,8 +31,8 @@
     <div class="md:col-span-4 space-y-2">
       <div class="swiss-kicker">Interactive Atlas &amp; Source</div>
       <ul class="list-none m-0 p-0 space-y-1.5 text-[var(--ink-2)]">
-        <li><a href="/explore" class="hover:text-[var(--accent)] no-underline text-inherit">Module &amp; Theorem Explorer (1,367)</a></li>
-        <li><a href="/atlas" class="hover:text-[var(--accent)] no-underline text-inherit">2D Proof Atlas (42,334 Nodes)</a></li>
+        <li><a href="/explore" class="hover:text-[var(--accent)] no-underline text-inherit">Module &amp; Theorem Explorer ({headline.modules.toLocaleString('en-US')})</a></li>
+        <li><a href="/atlas" class="hover:text-[var(--accent)] no-underline text-inherit">2D Proof Atlas ({headline.atlas_nodes.toLocaleString('en-US')} Nodes)</a></li>
         <li><a href="/argon" class="hover:text-[var(--accent)] no-underline text-inherit">3D Argon WebGL2 Cosmos</a></li>
         <li>
           <a
@@ -44,7 +49,7 @@
   </div>
   <div class="border-t border-[var(--rule)]">
     <div class="swiss-wrap py-4 flex flex-wrap items-center justify-between gap-3 font-mono-coord text-[11px] text-[var(--ink-3)]">
-      <span>MISCHA · LEAN 4.36.0-RC2 · SNAPSHOT 2026-11-19</span>
+      <span>MISCHA · {corpus.lean_toolchain.replace(/\s*\+.*$/, '').toUpperCase()} · SNAPSHOT {corpus.snapshot_date}</span>
       <span>PURE STATIC EXHIBITION · ZERO RUNTIME DB · HONEST LEDGER VERIFIED</span>
     </div>
   </div>

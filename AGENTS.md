@@ -8,8 +8,8 @@ Read `README.md`, `llms.txt`, and `mcp/README.md` for architecture, routes, data
 - **Sibling Pure Lean 4 Library:** `https://github.com/mischa-thisness/PhysProof`
 - **Stack:** Astro 5 (`output: 'static'`), Tailwind CSS v4 (`@tailwindcss/vite`), MDX + `remark-math` + `rehype-katex`, React 19 interactive islands, self-hosted variable fonts, and pre-bundled 2D Proof Atlas & 3D Argon WebGL2/WASM visualizers.
 - **Content Collections (`src/content.config.ts`):**
-  - `src/content/papers/*.mdx` — 8 Flagship Papers (`order`, `number`, `title`, `subtitle`, `abstract`, `sessions`, `legacySlug`, `epistemicVerdict`, `verdictLabel`, `anchorModules[]`, `debtSummary{}`, `tags[]`).
-  - `src/content/journal/*.mdx` — 10 Era Journal Chapters (`order`, `numeral`, `title`, `sessions`, `sessionStart`, `sessionEnd`, `epigraph`, `summary`, `keyMilestone`, optional `anchorFile`).
+  - `src/content/papers/*.mdx` — 8 Flagship Papers (`order`, `number`, `title`, `subtitle`, `abstract`, `sessions`, `legacySlug`, `epistemicVerdict`, `verdictLabel`, `anchorModules[]`, `debtSummary{}`, `tags[]`, optional `shelfTopic` / `shelfTag` for the home-page shelf card).
+  - `src/content/journal/*.mdx` — 10 Era Journal Chapters (`order`, `numeral`, `title`, `sessions`, `sessionStart`, `sessionEnd`, `epigraph`, `summary`, `keyMilestone`, optional `anchorFile`, optional `eraSlug` naming the `timeline-1062.json` era the chapter covers). The home shelf and era grid, header search, the `/live` era link and the chronicle era filter are all derived from this frontmatter, so a new paper or chapter needs no list edits elsewhere.
 - **Pre-Sharded Static Corpus (`public/data/` & `public/api/`):**
   - `public/data/ledger.json` — Authoritative Honest Ledger metrics (1,367 modules, 79,627 declarations, 99.22% pure, 650 done, 8 open sorrys, 32 permanent admissions, 376 benchmarks).
   - `public/data/modules-index.json`, `public/data/lean-path-shards.json`, and 32 CDN shards `public/data/lean-chunks/chunk-00.json`..`chunk-31.json` (served transparently to `/atlas` and `/argon` via `public/vendor/static-api-shim.js`).

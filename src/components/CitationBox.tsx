@@ -7,13 +7,16 @@ interface Props {
   title: string;
   subtitle: string;
   sessions: string;
+  /** Canonical paper URL (built from the configured site in the page). */
+  url: string;
+  /** Toolchain and snapshot line from ledger.json corpus. */
+  note: string;
 }
 
-export default function CitationBox({ slug, number, title, subtitle, sessions }: Props) {
+export default function CitationBox({ slug, number, title, subtitle, sessions, url, note }: Props) {
   const [mode, setMode] = useState<'bibtex' | 'text'>('bibtex');
   const [copied, setCopied] = useState(false);
 
-  const url = `https://physproof.thisness.us/papers/${slug}/`;
   const citeKey = `mischa2026physproof_${slug.replace(/[^a-z0-9]/gi, '_')}`;
 
   const bibtex = `@misc{${citeKey},
@@ -23,7 +26,7 @@ export default function CitationBox({ slug, number, title, subtitle, sessions }:
   year         = {2026},
   month        = nov,
   url          = {${url}},
-  note         = {Lean 4.36.0-rc2 verified snapshot 2026-11-19}
+  note         = {${note}}
 }`;
 
   const plain = `Mischa & PhysProof Contributors (2026). "${title}: ${subtitle}." PhysProof Exhibition Monograph, Paper ${number} (Sessions ${sessions}). ${url}`;

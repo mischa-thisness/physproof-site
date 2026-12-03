@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
+import type { EraLink } from '../lib/site-index';
 
 interface SessionItem {
   n: number;
@@ -11,7 +12,12 @@ interface SessionItem {
 
 const TIMELINE_URL = '/data/timeline-1062.json';
 
-export default function ChronicleIndex() {
+interface Props {
+  /** Journal chapters with an eraSlug (built from the collection in journal/index.astro). */
+  eras: EraLink[];
+}
+
+export default function ChronicleIndex({ eras }: Props) {
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [query, setQuery] = useState('');
   const [era, setEra] = useState('ALL');
@@ -79,15 +85,11 @@ export default function ChronicleIndex() {
             className="w-full h-9 px-2.5 bg-[var(--ground)] border border-[var(--rule)] text-xs font-mono-coord text-[var(--ink)] outline-none"
           >
             <option value="ALL">All Eras ({sessions.length} logged sessions)</option>
-            <option value="era-1-genesis">Era I · 001–100</option>
-            <option value="era-2-overreach">Era II · 101–200</option>
-            <option value="era-3-roadmap">Era III · 201–300</option>
-            <option value="era-4-operators">Era IV · 301–400</option>
-            <option value="era-5-honest-count">Era V · 401–500</option>
-            <option value="era-6-walls">Era VI · 501–600</option>
-            <option value="era-7-lucidity">Era VII · 601–700</option>
-            <option value="era-8-in-house">Era VIII · 701–800</option>
-            <option value="era-9-synthesis">Era IX · 801–1062</option>
+            {eras.map((e) => (
+              <option key={e.eraSlug} value={e.eraSlug}>
+                Era {e.numeral} · {e.sessions}
+              </option>
+            ))}
           </select>
         </div>
       </div>

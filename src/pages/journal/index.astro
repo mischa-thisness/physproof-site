@@ -2,6 +2,7 @@
 import { getCollection } from 'astro:content';
 import MonographLayout from '../../layouts/MonographLayout.astro';
 import ChronicleIndex from '../../components/ChronicleIndex.tsx';
+import { eraLinks } from '../../lib/site-index';
 
 const chapters = (await getCollection('journal')).sort((a, b) => a.data.order - b.data.order);
 ---
@@ -66,6 +67,6 @@ const chapters = (await getCollection('journal')).sort((a, b) => a.data.order - 
         Note: Sessions 499–572 (74 zero-work autopilot template stubs) were transparently consolidated rather than padded.
       </p>
     </div>
-    <ChronicleIndex client:visible />
+    <ChronicleIndex client:visible eras={eraLinks(chapters)} />
   </section>
 </MonographLayout>

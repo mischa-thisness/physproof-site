@@ -1,6 +1,9 @@
 ---
 import MonographLayout from '../layouts/MonographLayout.astro';
 import LiveReplayApp from '../components/LiveReplayApp.tsx';
+import { eraLinks, getChapters } from '../lib/site-index';
+
+const eras = eraLinks(await getChapters());
 ---
 
 <MonographLayout
@@ -23,6 +26,6 @@ import LiveReplayApp from '../components/LiveReplayApp.tsx';
   </section>
 
   <section class="swiss-wrap py-8">
-    <LiveReplayApp client:load />
+    <LiveReplayApp client:load eras={eras} />
   </section>
 </MonographLayout>
