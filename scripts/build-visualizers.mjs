@@ -1,4 +1,6 @@
 import { build } from 'esbuild';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -19,6 +21,36 @@ if (!existsSync(EARLY_DASH)) {
 }
 
 mkdirSync(OUT_DIR, { recursive: true });
+
+// Provenance: every input that ends up in (or generates) the shipped files, and the hash of each
+// shipped bundle, is recorded in public/vendor/PROVENANCE.json. site_validate_content verifies the
+// bundle hashes, so a hand-edited or swapped public/vendor/*.js fails validation and CI.
+// Hashes are over LF-normalised bytes so Windows (autocrlf) and Linux checkouts agree.
+const sha256 = (data) => {
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data, 'utf8');
+  return createHash('sha256').update(buf.toString('latin1').replace(/\r\n/g, '\n'), 'latin1').digest('hex');
+};
+const provenanceInputs = {};
+const displayPath = (abs) => {
+  const inEarly = path.relative(EARLY_ROOT, abs);
+  if (!inEarly.startsWith('..') && !path.isAbsolute(inEarly)) return `PhysProof-early/${inEarly.split(path.sep).join('/')}`;
+  const inSite = path.relative(SITE_ROOT, abs);
+  if (!inSite.startsWith('..') && !path.isAbsolute(inSite)) return inSite.split(path.sep).join('/');
+  return `external/${path.basename(abs)}`;
+};
+const recordInput = (abs) => {
+  provenanceInputs[displayPath(abs)] = sha256(readFileSync(abs));
+};
+const recordMetafileInputs = (result) => {
+  for (const rel of Object.keys(result.metafile.inputs)) recordInput(path.resolve(process.cwd(), rel));
+};
+const gitOutput = (...args) => {
+  try {
+    return execFileSync('git', ['-C', EARLY_ROOT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return null;
+  }
+};
 mkdirSync(path.join(SITE_PUBLIC, 'atlas'), { recursive: true });
 mkdirSync(path.join(SITE_PUBLIC, 'argon'), { recursive: true });
 
@@ -32,7 +64,9 @@ const atlas = await build({
   target: 'es2022',
   minify: true,
   legalComments: 'none',
+  metafile: true,
 });
+recordMetafileInputs(atlas);
 writeFileSync(path.join(OUT_DIR, 'atlas.js'), atlas.outputFiles[0].text);
 console.log(`Built public/vendor/atlas.js (${atlas.outputFiles[0].text.length.toLocaleString()} bytes)`);
 
@@ -46,7 +80,9 @@ const argon = await build({
   target: 'es2022',
   minify: true,
   legalComments: 'none',
+  metafile: true,
 });
+recordMetafileInputs(argon);
 writeFileSync(path.join(OUT_DIR, 'argon.js'), argon.outputFiles[0].text);
 console.log(`Built public/vendor/argon.js (${argon.outputFiles[0].text.length.toLocaleString()} bytes)`);
 
@@ -54,7 +90,11 @@ console.log(`Built public/vendor/argon.js (${argon.outputFiles[0].text.length.to
 const manifest = JSON.parse(readFileSync(path.join(SITE_PUBLIC, 'api/atlas/manifest/v2'), 'utf8'));
 const binHash = manifest.hash || '';
 
-const { buildAtlasHtml } = await import(pathToFileURL(path.join(EARLY_DASH, 'src/atlas/shell.js')).href);
+// NOTE: the shell modules are executed in Node (not just bundled), so this script trusts the
+// PhysProof-early checkout it points at. Their hashes are recorded in PROVENANCE.json for review.
+const ATLAS_SHELL = path.join(EARLY_DASH, 'src/atlas/shell.js');
+recordInput(ATLAS_SHELL);
+const { buildAtlasHtml } = await import(pathToFileURL(ATLAS_SHELL).href);
 let atlasHtml = buildAtlasHtml({ scriptSrc: '/vendor/atlas.js', binHash });
 
 const V2_ATLAS_NAV = `<nav class="pp-scale-switcher a-desktop-only" aria-label="PhysProof Monograph & Observatory">
@@ -91,7 +131,9 @@ atlasHtml = atlasHtml
 writeFileSync(path.join(SITE_PUBLIC, 'atlas/index.html'), atlasHtml);
 console.log(`Built public/atlas/index.html (${atlasHtml.length.toLocaleString()} bytes)`);
 
-const { getArgonShellHtml } = await import(pathToFileURL(path.join(EARLY_DASH, 'src/argon/shell.js')).href);
+const ARGON_SHELL = path.join(EARLY_DASH, 'src/argon/shell.js');
+recordInput(ARGON_SHELL);
+const { getArgonShellHtml } = await import(pathToFileURL(ARGON_SHELL).href);
 let argonHtml = getArgonShellHtml();
 
 const V2_ARGON_NAV = `<nav class="pp-scale-switcher" aria-label="PhysProof Monograph & Observatory">
@@ -151,3 +193,25 @@ argonHtml = argonHtml
 
 writeFileSync(path.join(SITE_PUBLIC, 'argon/index.html'), argonHtml);
 console.log(`Built public/argon/index.html (${argonHtml.length.toLocaleString()} bytes)`);
+
+// 4. Record provenance of the shipped bundles
+const sortedInputs = Object.fromEntries(Object.entries(provenanceInputs).sort(([a], [b]) => a.localeCompare(b)));
+const sourceStatus = gitOutput('status', '--porcelain');
+const provenance = {
+  generator: 'scripts/build-visualizers.mjs',
+  generatedAt: new Date().toISOString(),
+  source: {
+    repository: 'PhysProof-early',
+    commit: gitOutput('rev-parse', 'HEAD'),
+    dirty: sourceStatus === null ? null : sourceStatus.length > 0,
+  },
+  outputs: {
+    'vendor/atlas.js': sha256(atlas.outputFiles[0].text),
+    'vendor/argon.js': sha256(argon.outputFiles[0].text),
+  },
+  inputs: sortedInputs,
+};
+writeFileSync(path.join(OUT_DIR, 'PROVENANCE.json'), JSON.stringify(provenance, null, 2) + '\n');
+console.log(
+  `Wrote public/vendor/PROVENANCE.json (${Object.keys(sortedInputs).length} inputs, source commit ${provenance.source.commit || 'unknown'})`
+);

@@ -97,7 +97,7 @@ python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antig
 | `site_write_paper` | No | Create or update a Flagship MDX paper (`src/content/papers/`) with schema validation, KaTeX check, MDX code filter & `dry_run` (updates need `overwrite: true`) |
 | `site_write_journal_chapter` | No | Create or update an Era Journal MDX chapter (`src/content/journal/`) with schema validation, MDX code filter & `dry_run` (updates need `overwrite: true`) |
 | `site_validate_content` | Yes | Validate all MDX frontmatter, honest-debt consistency (verdict vs. debt counts), internal & Lean links, line bounds, KaTeX math balance, and 32+ JSON shards |
-| `site_build` | No | Execute `npm run build` (or `extract` / `visualizers` / `all`) with structured exit code & logs; requires `confirm: true` |
+| `site_build` | No | Execute `npm run build` (or `extract` / `visualizers` / `all`, only when the server runs with `PHYSPROOF_SITE_ALLOW_PIPELINES=1`) with structured exit code & logs; requires `confirm: true` |
 
 - **4 Live Resources (`resources/read`):** `physproof-site://status`, `physproof-site://ledger`, `physproof-site://papers`, `physproof-site://journal`.
 - **3 Built-In Prompts (`prompts/get`):** `draft-flagship-paper`, `audit-monograph-honesty`, `explore-lean-corpus`.

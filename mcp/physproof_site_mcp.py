@@ -38,6 +38,7 @@ import argparse
 import collections
 import datetime
 import difflib
+import hashlib
 import hmac
 import html
 import http.server
@@ -215,6 +216,14 @@ BUILD_ENV_ALLOWLIST = frozenset(
         "PHYSPROOF_EARLY_DIR", "PHYSPROOF_KV_BACKUP_DIR",
     }
 )
+
+
+PIPELINE_TARGETS = ("extract", "visualizers", "all")
+
+
+def pipelines_allowed() -> bool:
+    """site_build extract/visualizers/all need an opt-in in the server's own environment (no tool argument can set it)."""
+    return os.environ.get("PHYSPROOF_SITE_ALLOW_PIPELINES", "").strip() == "1"
 
 
 def build_subprocess_env(repo_root: pathlib.Path) -> Dict[str, str]:
@@ -1705,6 +1714,8 @@ class PhysProofSiteEngine:
                 except Exception as exc:
                     errors.append({"file": cf.name, "kind": "invalid_json", "message": str(exc)})
 
+            self._check_vendor_provenance(errors, warnings)
+
         ok = len(errors) == 0
         return True, {
             "ok": ok,
@@ -1720,6 +1731,36 @@ class PhysProofSiteEngine:
             "errors": errors[:100],
             "warnings": warnings[:100],
         }
+
+    def _check_vendor_provenance(self, errors: List[Dict[str, Any]], warnings: List[Dict[str, Any]]) -> None:
+        """Verify public/vendor bundles against the sha256 hashes in public/vendor/PROVENANCE.json."""
+        prov_path = self.public_root / "vendor" / "PROVENANCE.json"
+        if not prov_path.exists():
+            warnings.append({"file": "public/vendor/PROVENANCE.json", "kind": "vendor_provenance", "message": "No provenance record for public/vendor bundles."})
+            return
+        try:
+            outputs = json.loads(prov_path.read_text(encoding="utf-8")).get("outputs")
+            if not isinstance(outputs, dict) or not outputs:
+                raise ValueError("'outputs' must be a non-empty object of path -> sha256")
+        except Exception as exc:
+            errors.append({"file": "public/vendor/PROVENANCE.json", "kind": "vendor_provenance", "message": f"Unreadable provenance record: {exc}"})
+            return
+        for rel, digest in outputs.items():
+            if not isinstance(rel, str) or not re.fullmatch(r"vendor/[A-Za-z0-9._-]+", rel) or not isinstance(digest, str):
+                errors.append({"file": "public/vendor/PROVENANCE.json", "kind": "vendor_provenance", "message": f"Invalid output entry {rel!r}."})
+                continue
+            fp = self.public_root / rel
+            if not fp.is_file():
+                errors.append({"file": f"public/{rel}", "kind": "vendor_provenance", "message": "Bundle listed in PROVENANCE.json is missing."})
+                continue
+            # LF-normalised, matching scripts/build-visualizers.mjs, so autocrlf checkouts verify too.
+            actual = hashlib.sha256(fp.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+            if actual != digest.lower():
+                errors.append({
+                    "file": f"public/{rel}",
+                    "kind": "vendor_provenance",
+                    "message": f"sha256 {actual} does not match PROVENANCE.json ({digest}); rebuild with scripts/build-visualizers.mjs instead of editing bundles by hand.",
+                })
 
     def _check_internal_links(
         self,
@@ -1764,6 +1805,15 @@ class PhysProofSiteEngine:
         tgt = str(target or "build").strip().lower()
         if tgt not in ("build", "extract", "visualizers", "all"):
             return False, {"ok": False, "error": "invalid_target", "valid": ["build", "extract", "visualizers", "all"]}
+        if tgt in PIPELINE_TARGETS and not pipelines_allowed():
+            # extract/visualizers execute code from PHYSPROOF_EARLY_DIR and rewrite committed public/ data.
+            return False, {
+                "ok": False,
+                "error": "pipelines_disabled",
+                "target": tgt,
+                "message": f"target={tgt!r} runs code from the PhysProof-early checkout and rewrites public/data, public/api "
+                "and public/vendor. Start the server with PHYSPROOF_SITE_ALLOW_PIPELINES=1 to allow it, or use target='build'.",
+            }
         if confirm is not True:
             # Building compiles every MDX file and runs project scripts as the current user.
             return False, {
@@ -2183,7 +2233,7 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             "target": {
                 "type": "string",
                 "enum": ["build", "extract", "visualizers", "all"],
-                "description": "Pipeline target to run (default: 'build').",
+                "description": "Pipeline target to run (default: 'build'). 'extract', 'visualizers' and 'all' run code from the PhysProof-early checkout and rewrite public/; they are refused unless the server was started with PHYSPROOF_SITE_ALLOW_PIPELINES=1.",
             },
             "timeout_seconds": {"type": "integer", "minimum": 10, "maximum": 600, "description": "Command timeout in seconds (default: 180)."},
             "confirm": {"type": "boolean", "description": "Must be true; confirms the user approved running the build."},
@@ -3092,6 +3142,29 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             _assert(not ok_b and b_res["error"] == "confirmation_required", "site_build ran without confirm=true")
             ok_b2, b_res2 = engine.call_tool("site_build", {"target": "build", "confirm": "true"})
             _assert(not ok_b2 and b_res2["error"] == "confirmation_required", "site_build accepted a non-boolean confirm")
+            prev_allow = os.environ.pop("PHYSPROOF_SITE_ALLOW_PIPELINES", None)
+            try:
+                for ptgt in PIPELINE_TARGETS:
+                    ok_p, p_res = engine.call_tool("site_build", {"target": ptgt, "confirm": True})
+                    _assert(not ok_p and p_res["error"] == "pipelines_disabled", f"site_build target={ptgt} ran without PHYSPROOF_SITE_ALLOW_PIPELINES=1")
+            finally:
+                if prev_allow is not None:
+                    os.environ["PHYSPROOF_SITE_ALLOW_PIPELINES"] = prev_allow
+
+            # Vendored bundles are pinned by public/vendor/PROVENANCE.json
+            vend_root = tmp_root / "provenance-check" / "public"
+            (vend_root / "vendor").mkdir(parents=True)
+            (vend_root / "vendor" / "atlas.js").write_bytes(b"console.log(1);\r\n")
+            (vend_root / "vendor" / "PROVENANCE.json").write_text(
+                json.dumps({"outputs": {"vendor/atlas.js": hashlib.sha256(b"console.log(1);\n").hexdigest()}}), encoding="utf-8"
+            )
+            vend_engine = PhysProofSiteEngine(repo_root=tmp_root, data_root=vend_root / "data")
+            v_errs: List[Dict[str, Any]] = []
+            vend_engine._check_vendor_provenance(v_errs, [])
+            _assert(not v_errs, f"CRLF checkout of a pinned bundle failed provenance: {v_errs}")
+            (vend_root / "vendor" / "atlas.js").write_bytes(b"console.log('tampered');\n")
+            vend_engine._check_vendor_provenance(v_errs, [])
+            _assert(any(e["kind"] == "vendor_provenance" for e in v_errs), "tampered vendor bundle passed provenance check")
             prev_tok = os.environ.get("PHYSPROOF_SITE_MCP_TOKEN")
             os.environ["PHYSPROOF_SITE_MCP_TOKEN"] = "selftest-placeholder"
             try:
