@@ -4,9 +4,9 @@
 </p>
 <!-- sovereign-studio:hero:end -->
 
-# PhysProof Monograph & Exhibition (`physproof-site` v2.0.0)
+# PhysProof Monograph & Exhibition (`physproof-site` v2.1.0)
 
-[![Release](https://img.shields.io/github/v/release/mischa-thisness/physproof-site?style=flat-square)](https://github.com/mischa-thisness/physproof-site/releases)
+[![Version](https://img.shields.io/github/v/tag/mischa-thisness/physproof-site?style=flat-square&label=version)](https://github.com/mischa-thisness/physproof-site/tags)
 [![CI](https://github.com/mischa-thisness/physproof-site/actions/workflows/ci.yml/badge.svg)](https://github.com/mischa-thisness/physproof-site/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-Web%20Static%20%7C%20Astro%205%20%7C%20Node%2020%2B%20%7C%20Python%203.9%2B-222222?style=flat-square)](#quick-start)
@@ -177,7 +177,7 @@ physproof-site/
 │   ├── content.config.ts           # Strict Zod schemas for papers & journal MDX collections
 │   ├── content/papers/             # 8 distilled Flagship Papers (*.mdx)
 │   ├── content/journal/            # 10 Era Journal chapters & prover dispatches (*.mdx)
-│   ├── components/                 # React 19 islands (ExplorerApp, LiveReplayApp, CommandSearch, CitationBox)
+│   ├── components/                 # React 19 islands (ExplorerApp, LiveReplayApp, ChronicleIndex, CommandSearch, CitationBox)
 │   ├── layouts/                    # MonographLayout.astro (OpenGraph, theme toggle, self-hosted fonts)
 │   ├── lib/ledger.ts               # Typed loaders for ledger.json & papers-archive.json
 │   ├── pages/                      # Static Astro routes + sitemap.xml.ts
@@ -186,7 +186,7 @@ physproof-site/
 │   ├── data/                       # ledger.json, modules-index.json, timeline-1062.json, 32 lean-chunks/*.json
 │   ├── api/                        # Pre-built static /api/atlas/*, state, events, intelligence, unified-validation
 │   ├── atlas/ & argon/             # Harmonized static HTML shells for 2D Atlas & 3D Argon
-│   ├── vendor/                     # Bundled atlas.js, argon.js & zero-KV static-api-shim.js
+│   ├── vendor/                     # Bundled atlas.js, argon.js, self-hosted DOMPurify (purify.min.js + purify-guard.js) & zero-KV static-api-shim.js
 │   ├── fonts/                      # Self-hosted Crimson Pro, Source Sans 3 & JetBrains Mono woff2
 │   ├── llms.txt                    # Live web AI discovery index (https://physproof.thisness.us/llms.txt)
 │   └── _headers                    # Cloudflare Pages Content-Type, immutable caching & security headers

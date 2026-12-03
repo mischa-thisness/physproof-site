@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-physproof_site_mcp.py — AI-Native Read & Write MCP / REST / OpenAPI / SSE Server for PhysProof Monograph (v2.0.0).
+physproof_site_mcp.py — AI-Native Read & Write MCP / REST / OpenAPI / SSE Server for PhysProof Monograph (version from package.json).
 
 Pure Python 3.9+ stdlib (zero pip dependencies). Works on macOS, Windows, and Linux:
   1. Stdio MCP Mode (default): JSON-RPC 2.0 over stdin/stdout (proxies to PHYSPROOF_SITE_MCP_URL
@@ -65,7 +65,19 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
 SERVER_NAME = "physproof-site"
-SERVER_VERSION = "2.0.0"
+
+
+def _package_version(default: str = "2.1.0") -> str:
+    """Single version source: the "version" field of the repository's package.json."""
+    try:
+        pkg = json.loads((pathlib.Path(__file__).resolve().parent.parent / "package.json").read_text(encoding="utf-8"))
+        version = pkg.get("version") if isinstance(pkg, dict) else None
+        return version if isinstance(version, str) and version.strip() else default
+    except (OSError, ValueError):
+        return default
+
+
+SERVER_VERSION = _package_version()
 LIVE_URL = "https://physproof.thisness.us"
 PUBLIC_LEAN_REPO = "https://github.com/mischa-thisness/PhysProof"
 SITE_REPO_URL = "https://github.com/mischa-thisness/physproof-site"

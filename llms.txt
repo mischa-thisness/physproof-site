@@ -1,4 +1,4 @@
-# PhysProof Monograph & Exhibition (`physproof-site` v2.0.0)
+# PhysProof Monograph & Exhibition (`physproof-site` v2.1.0)
 
 > Swiss Architectural Monograph & static exhibition of the archived `PhysProof-early` Lean 4 corpus (Sessions 001–1,062: 1,367 Lean 4 modules, 79,627 scanned declarations at 99.22% purity, 650 closed targets, 376 empirical benchmarks, 42,334-node 2D Proof Atlas, and 3D Argon WebGL2 cosmos), paired with a zero-dependency AI-native Read/Write MCP, REST API v1, OpenAPI 3.1, and SSE control plane.
 

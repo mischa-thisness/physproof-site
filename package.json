@@ -1,6 +1,6 @@
 {
   "name": "physproof-site",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "PhysProof Swiss Architectural Monograph & Exhibition (Sessions 001–1062) — Astro 5 + Tailwind v4 static site with full AI-native read/write MCP control.",
   "license": "MIT",
   "homepage": "https://physproof.thisness.us",

@@ -1,4 +1,4 @@
-# MCP & AI Agent Integration (`physproof-site` v2.0.0)
+# MCP & AI Agent Integration (`physproof-site` v2.1.0)
 
 `physproof-site` ships with a **zero-dependency, Python 3.9+ stdlib AI-native control plane** (`mcp/physproof_site_mcp.py`) that gives autonomous agents full read, search, Lean-source inspection, schema-validated MDX authoring, content auditing, and static-build execution over:
 
