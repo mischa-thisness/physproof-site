@@ -773,9 +773,11 @@ MDX_ALLOWED_TAGS = frozenset(
 MDX_ALLOWED_URL_SCHEMES = frozenset({"http", "https", "mailto"})
 _MDX_ESM_RE = re.compile(r"^[ \t]*(?:import|export)\b", re.M)
 _MDX_TAG_RE = re.compile(r'<(/?)([a-z][a-z0-9]*)((?:[ \t]+class="[A-Za-z0-9 _-]*")?)[ \t]*(/?)>')
-_MDX_SCRIPT_URL_RE = re.compile(r"(?:java|vb)script\s*:", re.I)
-_MDX_LINK_DEST_RE = re.compile(r"\]\([ \t]*(<[^>\n]*>|[^)\s]*)")
-_MDX_LINK_DEF_RE = re.compile(r"^ {0,3}\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|\S+)", re.M)
+_MDX_SCRIPT_URL_RE = re.compile(r"(?:j\s*a\s*v\s*a|v\s*b)\s*s\s*c\s*r\s*i\s*p\s*t\s*:", re.I)
+# A destination may follow `](` or `]:` after spaces and one line ending (plus `>` of a blockquote),
+# and definitions may sit inside lists and blockquotes, so neither pattern is anchored or same-line.
+_MDX_LINK_DEST_RE = re.compile(r"\]\([\s>]*(<[^>\n]*>|[^)\s]*)")
+_MDX_LINK_DEF_RE = re.compile(r"\[[^\]\n]+\]:[\s>]*(<[^>\n]*>|\S+)")
 _MDX_DISPLAY_OPEN_RE = re.compile(r"\$\$[ \t]*")
 _MDX_DISPLAY_CLOSE_RE = re.compile(r" {0,3}\${2,}[ \t]*")
 _MDX_MATH_UNSAFE_RE = re.compile(r"[`$]|~~~|<[A-Za-z$_/!]")
@@ -834,56 +836,141 @@ def _mdx_math_spans(body: str) -> List[Tuple[int, int]]:
                 continue
         i += 1
 
-    # Inline math on one line: pair `$` runs the way micromark does (an opener closes at the
-    # next run of the same length) and keep a pair only when its context is unambiguous.
-    for li, line in enumerate(lines):
-        if in_display[li] or "$" not in line:
+    # Inline math: scan each run of non-display, non-blank lines left to right the way micromark
+    # tokenizes it (escapes, code spans, math, link resources) and keep its spans only when that
+    # reading cannot differ from micromark's: every code span and math pair closes on its own line
+    # (a paragraph may end at any line, so cross-line pairs are ambiguous), no link destination or
+    # title holds a `$` or backtick, no opener is glued to a GFM autolink literal, and every `$` run
+    # is in a safe pair.
+    b = 0
+    while b < len(lines):
+        if not lines[b].strip() or in_display[b]:
+            b += 1
             continue
-        runs: List[Tuple[int, int]] = []
-        k = 0
-        while k < len(line):
-            if line[k] != "$":
-                k += 1
-                continue
-            bs = 0
-            m = k - 1
-            while m >= 0 and line[m] == "\\":
-                bs += 1
-                m -= 1
-            start = k
-            while k < len(line) and line[k] == "$":
-                k += 1
-            if bs % 2 == 1:
-                start += 1  # the first `$` is backslash-escaped
-            if start < k:
-                runs.append((start, k))
-        r = 0
-        while r < len(runs):
-            o_start, o_end = runs[r]
-            width = o_end - o_start
-            close = next((c for c in range(r + 1, len(runs)) if runs[c][1] - runs[c][0] == width), None)
-            if close is None:
-                r += 1
-                continue
-            c_start, c_end = runs[close]
-            content = line[o_end:c_start]
-            prefix_start = o_start
-            while prefix_start > 0 and not line[prefix_start - 1].isspace():
-                prefix_start -= 1
-            prefix = line[prefix_start:o_start]
-            safe = (
-                close == r + 1
-                and content.strip() != ""
-                and not _MDX_MATH_UNSAFE_RE.search(content)
-                and not (in_table[li] and _MDX_UNESCAPED_PIPE_RE.search(content))
-                and all(ch in _MDX_MATH_PREFIX_CHARS for ch in prefix)
-                and not ("(" in prefix and ")" in content)
-            )
-            if safe:
-                spans.append((offsets[li] + o_start, offsets[li] + c_end))
-            r = close + 1
+        e = b
+        while e < len(lines) and lines[e].strip() and not in_display[e]:
+            e += 1
+        seg = "\n".join(lines[b:e])
+        seg_spans, seg_ok = _mdx_inline_math_spans(seg, any(in_table[b:e]))
+        if seg_ok and "]:" not in seg:
+            spans.extend((offsets[b] + s0, offsets[b] + s1) for s0, s1 in seg_spans)
+        b = e
     spans.sort()
     return spans
+
+
+_MDX_ASCII_PUNCT = frozenset("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
+_MDX_AUTOLINK_HINT_RE = re.compile(r"(?i)://|www\.|@|mailto:|xmpp:")
+
+
+def _mdx_run_end(s: str, i: int) -> int:
+    ch = s[i]
+    while i < len(s) and s[i] == ch:
+        i += 1
+    return i
+
+
+def _mdx_find_closing_run(s: str, start: int, ch: str, width: int) -> Optional[Tuple[int, int]]:
+    """Next maximal run of exactly `width` `ch` characters at or after start (escapes do not apply inside)."""
+    k = start
+    while k < len(s):
+        if s[k] != ch:
+            k += 1
+            continue
+        end = _mdx_run_end(s, k)
+        if end - k == width:
+            return k, end
+        k = end
+    return None
+
+
+def _mdx_resource_end(s: str, i: int) -> int:
+    """End of a `(destination "title")` link resource starting at s[i] == '(' (conservatively long)."""
+    depth = 0
+    quote = ""
+    k = i
+    while k < len(s):
+        ch = s[k]
+        if quote:
+            if ch == "\\":
+                k += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return k + 1
+        k += 1
+    return len(s)
+
+
+def _mdx_inline_math_spans(seg: str, in_table: bool) -> Tuple[List[Tuple[int, int]], bool]:
+    """Inline math spans of one paragraph-like segment, and whether the segment's reading is unambiguous."""
+    spans: List[Tuple[int, int]] = []
+    ok = True
+    # Lines whose spans are dropped without spoiling the segment: in a table row, an unescaped `|`
+    # inside math splits the cell, which changes the pairing of that row only (rows never pair
+    # with each other, and if the lines are a paragraph instead the pair is plain math).
+    pipe_lines: set = set()
+    i = 0
+    n = len(seg)
+    while i < n:
+        ch = seg[i]
+        if ch == "\\" and i + 1 < n and seg[i + 1] in _MDX_ASCII_PUNCT:
+            i += 2
+            continue
+        if ch in "`$":
+            run_end = _mdx_run_end(seg, i)
+            prefix_start = i
+            while prefix_start > 0 and not seg[prefix_start - 1].isspace():
+                prefix_start -= 1
+            prefix = seg[prefix_start:i]
+            if _MDX_AUTOLINK_HINT_RE.search(prefix):
+                ok = False  # a GFM autolink literal could swallow this delimiter
+            close = _mdx_find_closing_run(seg, run_end, ch, run_end - i)
+            if close is None:
+                if ch == "$":
+                    ok = False
+                i = run_end
+                continue
+            c_start, c_end = close
+            content = seg[run_end:c_start]
+            if "\n" in content:
+                ok = False
+            elif ch == "`":
+                if in_table and "|" in content:
+                    ok = False  # GFM splits table cells before code spans are parsed
+            else:
+                safe = (
+                    content.strip() != ""
+                    and not content.endswith("\\")
+                    and not _MDX_MATH_UNSAFE_RE.search(content)
+                    and all(p in _MDX_MATH_PREFIX_CHARS for p in prefix)
+                    and not ("(" in prefix and ")" in content)
+                )
+                if not safe:
+                    ok = False
+                elif in_table and _MDX_UNESCAPED_PIPE_RE.search(content):
+                    pipe_lines.add(seg.count("\n", 0, i))
+                else:
+                    spans.append((i, c_end))
+            i = c_end
+            continue
+        if ch == "]" and i + 1 < n and seg[i + 1] == "(":
+            res_end = _mdx_resource_end(seg, i + 1)
+            if any(c in seg[i + 1 : res_end] for c in "`$"):
+                ok = False  # a link destination or title would swallow the delimiter
+            i += 1
+            continue
+        i += 1
+    if pipe_lines:
+        spans = [sp for sp in spans if seg.count("\n", 0, sp[0]) not in pipe_lines]
+    return spans, ok
 
 
 def _mdx_url_scheme_ok(raw: str) -> bool:
@@ -906,7 +993,8 @@ def check_mdx_body_safety(body: str) -> List[str]:
     for m in _MDX_ESM_RE.finditer(text):
         line_no = text.count("\n", 0, m.start()) + 1
         issues.append(f"MDX import/export statements are not allowed (line {line_no}).")
-    if _MDX_SCRIPT_URL_RE.search(text):
+    # Markdown decodes backslash escapes and character references in URLs (java&#115;cript:).
+    if _MDX_SCRIPT_URL_RE.search(text) or _MDX_SCRIPT_URL_RE.search(html.unescape(re.sub(r"\\(.)", r"\1", text))):
         issues.append("Script URLs (javascript:/vbscript:) are not allowed.")
     for m in list(_MDX_LINK_DEST_RE.finditer(text)) + list(_MDX_LINK_DEF_RE.finditer(text)):
         if not _mdx_url_scheme_ok(m.group(1)):
@@ -3178,6 +3266,13 @@ def check_proxy_url(base_url: str) -> Optional[str]:
     return None
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Turn every 3xx into an HTTPError, so the proxy reports it instead of following it."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
 def proxy_to_http_mcp(raw_line: str) -> Optional[Tuple[int, str]]:
     """Forward one stdio line to PHYSPROOF_SITE_MCP_URL.
 
@@ -3209,8 +3304,16 @@ def proxy_to_http_mcp(raw_line: str) -> Optional[Tuple[int, str]]:
         headers=headers,
         method="POST",
     )
+    # Never follow redirects (urllib would resend the Authorization header to the new location,
+    # possibly over plain http), and keep loopback traffic away from HTTP(S)_PROXY settings,
+    # which would otherwise carry the plaintext token to the proxy host.
+    loopback = is_loopback_host(urllib.parse.urlsplit(base_url).hostname or "")
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}) if loopback else urllib.request.ProxyHandler(),
+        _NoRedirectHandler(),
+    )
     try:
-        with urllib.request.urlopen(req, timeout=_proxy_timeout_for(parsed_req)) as resp:
+        with opener.open(req, timeout=_proxy_timeout_for(parsed_req)) as resp:
             return resp.status, resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         try:
@@ -3469,6 +3572,42 @@ def run_self_test(repo_root: pathlib.Path) -> int:
                 if reason:
                     _assert(err["data"]["reason"] == reason, f"{url}: wrong reason {err['data']['reason']!r}")
             _assert(not local_calls, f"proxy failure fell back to local execution: {local_calls}")
+
+            # A redirect is reported, never followed (urllib would resend the bearer token to the new
+            # location), and loopback calls ignore HTTP_PROXY (the token would reach the proxy in plaintext).
+            hits: List[str] = []
+
+            class _Redirector(http.server.BaseHTTPRequestHandler):
+                def do_POST(self) -> None:  # noqa: N802
+                    hits.append(self.path)
+                    self.send_response(307)
+                    self.send_header("Location", "/target")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+
+                def log_message(self, fmt: str, *args: Any) -> None:
+                    pass
+
+            redir = http.server.HTTPServer(("127.0.0.1", 0), _Redirector)
+            threading.Thread(target=redir.serve_forever, daemon=True).start()
+            saved_env = {k: os.environ.get(k) for k in ("PHYSPROOF_SITE_MCP_URL", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy")}
+            try:
+                for k in ("NO_PROXY", "no_proxy"):
+                    os.environ.pop(k, None)
+                os.environ["HTTP_PROXY"] = os.environ["http_proxy"] = f"http://127.0.0.1:{dead_port}"
+                os.environ["PHYSPROOF_SITE_MCP_URL"] = f"http://127.0.0.1:{redir.server_address[1]}"
+                status, body = proxy_to_http_mcp(lines[0]) or (0, "")
+            finally:
+                redir.shutdown()
+                redir.server_close()
+                for k, v in saved_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+            reason_r = (json.loads(body).get("error") or {}).get("data", {}).get("reason") if body else None
+            _assert(reason_r == "http_307", f"proxy redirect not refused (reason {reason_r!r}; HTTP_PROXY used for loopback?)")
+            _assert(hits == ["/mcp"], f"proxy followed a redirect: {hits}")
             _assert(check_proxy_url("https://devbox.example") is None and check_proxy_url("http://[::1]:1") is None, "valid proxy URLs rejected")
             _assert(_proxy_timeout_for({"method": "tools/call", "params": {"name": "site_build"}}) >= 1800, "site_build proxy timeout too short")
 
@@ -3666,6 +3805,15 @@ def run_self_test(repo_root: pathlib.Path) -> int:
                 "math inside code spans": "`$`{evil}`$`",
                 "escaped backslash before dollar": "\\\\$a$ {evil} $b$",
                 "math across table cells": "| $ {evil} | x $ |\n|---|---|",
+                # micromark pairs `$` across the lines of a paragraph, and code spans or link
+                # titles can swallow a `$`; each body below keeps an even `$` count
+                "math paired across lines": "x $a\n$ {evil} $\ny $b",
+                "code span shifting math pairs": "`$` $ x $ {evil} $\n\nz $",
+                "link title shifting math pairs": '[a](u "x $") {evil} $ y $ z $',
+                "javascript link after line ending": "[x](\njava&#115;cript:alert(1))",
+                "javascript definition on next line": "[x][a]\n\n[a]:\n  java&#115;cript:alert(1)",
+                "definition inside blockquote": "[x][a]\n\n> [a]: java&#115;cript:alert(1)",
+                "data image after line ending": "![x](\ndata:image/svg+xml,abc)",
             }
             for label, ub in unsafe_bodies.items():
                 ok_u, err_u = engine.site_write_paper({**paper_args, "slug": "unsafe-body", "dry_run": True, "body": ub})
