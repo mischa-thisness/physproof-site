@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Copy, Check, Quote } from 'lucide-react';
+import { buildBibtex, buildPlainCitation } from '../lib/citation';
 
 interface Props {
   slug: string;
@@ -17,19 +18,9 @@ export default function CitationBox({ slug, number, title, subtitle, sessions, u
   const [mode, setMode] = useState<'bibtex' | 'text'>('bibtex');
   const [copied, setCopied] = useState(false);
 
-  const citeKey = `mischa2026physproof_${slug.replace(/[^a-z0-9]/gi, '_')}`;
-
-  const bibtex = `@misc{${citeKey},
-  author       = {Mischa and {PhysProof Autonomous Contributors}},
-  title        = {${title}: ${subtitle}},
-  howpublished = {PhysProof Exhibition Monograph, Paper ${number} (Sessions ${sessions})},
-  year         = {2026},
-  month        = nov,
-  url          = {${url}},
-  note         = {${note}}
-}`;
-
-  const plain = `Mischa & PhysProof Contributors (2026). "${title}: ${subtitle}." PhysProof Exhibition Monograph, Paper ${number} (Sessions ${sessions}). ${url}`;
+  const input = { slug, number, title, subtitle, sessions, url, note };
+  const bibtex = buildBibtex(input);
+  const plain = buildPlainCitation(input);
 
   const content = mode === 'bibtex' ? bibtex : plain;
 
