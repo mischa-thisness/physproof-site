@@ -11,11 +11,11 @@ verdictLabel: "Frontier DAG · 7 axioms · 4 open sorrys"
 anchorModules:
   - module: "PhysProof.Targets.YangMillsMassGap"
     file: "PhysProof/Targets/YangMillsMassGap.lean"
-    line: 535
+    line: 557
     note: "Axiom-discharged Clay target interface (explicitly NOT a Clay proof)"
   - module: "PhysProof.Analysis.UnboundedOperator.StonesTheorem"
     file: "PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean"
-    line: 4848
+    line: 4864
     note: "Unconditional pure-kernel Stone correspondence (Session 914)"
   - module: "PhysProof.Physics.QFT.Constructive.HaarPointExpectation"
     file: "PhysProof/Physics/QFT/Constructive/HaarPointExpectation.lean"
@@ -43,7 +43,7 @@ Let the central claim be stated with zero ambiguity: **PhysProof-early has not p
 
 What the corpus actually constructed across 1,062 sessions is a **machine-checkable dependency architecture** where every foundational bridge (compact Lie groups, Osterwalder–Schrader reconstruction, Wightman axioms, unbounded self-adjoint Hamiltonians, and finite lattice entanglement) is either proved pure-kernel or pinned to an explicit, named mathematical-debt axiom.
 
-At the summit sits [`PhysProof.yang_mills_existence_and_mass_gap_unconditional`](/explore?module=PhysProof/Targets/YangMillsMassGap.lean&line=535), whose `#print axioms` audit transparently lists two mathematical-debt axioms:
+At the summit sits [`PhysProof.yang_mills_existence_and_mass_gap_unconditional`](/explore?module=PhysProof/Targets/YangMillsMassGap.lean&line=557), whose `#print axioms` audit transparently lists two mathematical-debt axioms:
 
 - `PhysProof.constructive_yang_mills_existence_axiom` — explicitly encapsulating the open continuum constructive-existence and $\Delta > 0$ mass-gap problem.
 - `PhysProof.compact_simple_classification` — classical Cartan–Killing Lie classification debt.
@@ -63,7 +63,7 @@ Every self-adjoint Hamiltonian $H = H^*$ on a complex Hilbert space $\mathcal{H}
 
 $$H \psi = i \lim_{t \to 0} \frac{U(t)\psi - \psi}{t} \quad \forall \psi \in \mathcal{D}(H)$$
 
-Proved pure-kernel in [`StonesTheorem.lean:4848`](/explore?module=PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean&line=4848) atop the rebuilt unbounded Borel spectral calculus (`BorelGradeUnbounded.lean:656`) after Session 800’s kernel refutation of dyadic sampling.
+Proved pure-kernel in [`StonesTheorem.lean:4864`](/explore?module=PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean&line=4864) atop the rebuilt unbounded Borel spectral calculus (`BorelGradeUnbounded.lean:656`) after Session 800’s kernel refutation of dyadic sampling.
 
 ### The $\beta = 0$ Plaquette Refutation & $\beta > 0$ Positivity (Session 888)
 

@@ -1020,6 +1020,55 @@ def _mdx_url_scheme_ok(raw: str) -> bool:
     return m is None or m.group(1) in MDX_ALLOWED_URL_SCHEMES
 
 
+# A Lean declaration header: optional attributes and modifiers, a keyword, then the name.
+# Mirrors DECL_RE in scripts/extract-early.py.
+LEAN_DECL_RE = re.compile(
+    r"^\s*(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|noncomputable|partial|unsafe|nonrec)\s+)*"
+    r"(?:theorem|lemma|def|abbrev|instance|structure|inductive|axiom|class|opaque)\s+([^\s:({\[]+)"
+)
+# How far a cited line may sit from the named declaration's header (attribute or doc lines).
+DECL_LINE_SLACK = 3
+# Link text that names a declaration, e.g. [`PhysProof.stones_theorem_unconditional`](...).
+DECL_LINK_TEXT_RE = re.compile(r"^`?([A-Za-z_][\w']*(?:\.[A-Za-z_][\w']*)*)`?$")
+
+
+def lean_decl_name_matches(declared: str, name: str) -> bool:
+    return declared == name or name.endswith("." + declared) or declared.endswith("." + name)
+
+
+def lean_decl_lines(src: str, name: str) -> List[int]:
+    """1-based lines where src declares name (namespace-relative names match their suffix)."""
+    out = []
+    for i, ln in enumerate(src.splitlines(), 1):
+        m = LEAN_DECL_RE.match(ln)
+        if m and lean_decl_name_matches(m.group(1), name):
+            out.append(i)
+    return out
+
+
+def lean_line_in_decl(src: str, line: int) -> bool:
+    """True if line is a declaration header or sits in the unbroken block of lines under one.
+
+    Used for anchors that name no declaration: a docstring paragraph, a #check line or a blank
+    line above the intended theorem is what a drifted line number usually lands on.
+    """
+    lines = src.splitlines()
+    i = line - 1
+    while 0 <= i < len(lines) and lines[i].strip():
+        if LEAN_DECL_RE.match(lines[i]):
+            return True
+        i -= 1
+    return False
+
+
+def decl_link_name(text: str) -> Optional[str]:
+    """The declaration a link's text names, or None for file paths and `File.lean:123` labels."""
+    m = DECL_LINK_TEXT_RE.match(text.strip())
+    if not m or m.group(1).endswith(".lean"):
+        return None
+    return m.group(1)
+
+
 def check_mdx_body_safety(body: str) -> List[str]:
     """Reject MDX bodies that could run code during `astro build` or inject script into pages.
 
@@ -1943,19 +1992,56 @@ class PhysProofSiteEngine:
         path_shards = self._load_path_shards()
         line_count_cache: Dict[str, int] = {}
 
+        def _lean_source(rel_file: str) -> Optional[str]:
+            sid = path_shards.get(rel_file)
+            src = self._load_chunk(sid).get(rel_file) if sid else None
+            return src if isinstance(src, str) else None
+
         def _lean_line_count(rel_file: str) -> Optional[int]:
             if rel_file in line_count_cache:
                 return line_count_cache[rel_file]
-            sid = path_shards.get(rel_file)
-            if not sid:
-                return None
-            chunk = self._load_chunk(sid)
-            src = chunk.get(rel_file)
-            if not isinstance(src, str):
+            src = _lean_source(rel_file)
+            if src is None:
                 return None
             cnt = len(src.splitlines())
             line_count_cache[rel_file] = cnt
             return cnt
+
+        # Declarations the ledger names at an exact file:line; a content anchor or link citing the
+        # same file:line inherits that name, so it is checked against the source as well.
+        ledger_names: Dict[Tuple[str, int], str] = {}
+
+        def _collect_ledger_names(obj: Any) -> None:
+            if isinstance(obj, list):
+                for x in obj:
+                    _collect_ledger_names(x)
+            elif isinstance(obj, dict):
+                if isinstance(obj.get("name"), str) and isinstance(obj.get("file"), str) and isinstance(obj.get("line"), int):
+                    ledger_names[(obj["file"], obj["line"])] = obj["name"]
+                for v in obj.values():
+                    if isinstance(v, (dict, list)):
+                        _collect_ledger_names(v)
+
+        ledger = self._load_ledger()
+        _collect_ledger_names([ledger.get("landmarks") or [], ledger.get("dead_ends") or []])
+
+        def _decl_line_warning(rel_file: str, line: int) -> Optional[str]:
+            src = _lean_source(rel_file)
+            if src is None or lean_line_in_decl(src, line):
+                return None
+            return f"{rel_file}:{line} is not a declaration or inside one (docstring, comment, #check or blank line?)."
+
+        def _decl_line_error(rel_file: str, line: int, name: Optional[str]) -> Optional[str]:
+            """Message if name (or the ledger's name for rel_file:line) is not declared at line."""
+            name = name or ledger_names.get((rel_file, line))
+            src = _lean_source(rel_file) if name else None
+            if src is None:
+                return None
+            hits = lean_decl_lines(src, name)
+            if any(abs(h - line) <= DECL_LINE_SLACK for h in hits):
+                return None
+            where = f"declared at line {min(hits, key=lambda h: abs(h - line))}" if hits else "not declared in that file"
+            return f"{rel_file}:{line} should point at `{name}`, which is {where}."
 
         papers = self._list_mdx_entries("papers")
         journal = self._list_mdx_entries("journal")
@@ -1994,13 +2080,19 @@ class PhysProofSiteEngine:
                             lc = _lean_line_count(af)
                             if lc is not None and am["line"] > lc:
                                 errors.append({"file": f_rel, "kind": "anchor_line_oob", "message": f"{af}:{am['line']} exceeds file length ({lc} lines)."})
+                            else:
+                                de = _decl_line_error(af, am["line"], None)
+                                if de:
+                                    errors.append({"file": f_rel, "kind": "anchor_line_mismatch", "message": de})
+                                elif (dw := _decl_line_warning(af, am["line"])):
+                                    warnings.append({"file": f_rel, "kind": "anchor_line_outside_decl", "message": dw})
 
             raw_body = parse_frontmatter((self.repo_root / f_rel).read_text(encoding="utf-8", errors="replace"))[1]
             for ke in check_katex_balance(raw_body):
                 errors.append({"file": f_rel, "kind": "katex_balance", "message": ke})
             for se in check_mdx_body_safety(raw_body):
                 errors.append({"file": f_rel, "kind": "unsafe_mdx", "message": se})
-            self._check_internal_links(f_rel, raw_body, paper_slugs, journal_slugs, path_shards, _lean_line_count, errors, warnings)
+            self._check_internal_links(f_rel, raw_body, paper_slugs, journal_slugs, path_shards, _lean_line_count, errors, warnings, _decl_line_error, _decl_line_warning)
 
         # Validate journal chapters
         seen_journal_orders: Dict[int, str] = {}
@@ -2036,7 +2128,7 @@ class PhysProofSiteEngine:
                 errors.append({"file": f_rel, "kind": "katex_balance", "message": ke})
             for se in check_mdx_body_safety(raw_body):
                 errors.append({"file": f_rel, "kind": "unsafe_mdx", "message": se})
-            self._check_internal_links(f_rel, raw_body, paper_slugs, journal_slugs, path_shards, _lean_line_count, errors, warnings)
+            self._check_internal_links(f_rel, raw_body, paper_slugs, journal_slugs, path_shards, _lean_line_count, errors, warnings, _decl_line_error, _decl_line_warning)
 
         for missing_era in sorted(timeline_eras - set(seen_era_slugs)):
             errors.append({"file": "src/content/journal", "kind": "missing_era_chapter", "message": f"No journal chapter has eraSlug {missing_era!r}; /live and the chronicle cannot link that era."})
@@ -2079,6 +2171,14 @@ class PhysProofSiteEngine:
                     shards_checked += 1
                 except Exception as exc:
                     errors.append({"file": cf.name, "kind": "invalid_json", "message": str(exc)})
+
+            for (lf, ll), lname in sorted(ledger_names.items()):
+                if lf not in path_shards:
+                    errors.append({"file": "public/data/ledger.json", "kind": "broken_anchor", "message": f"Ledger declaration file missing from static Lean snapshot: {lf}"})
+                    continue
+                de = _decl_line_error(lf, ll, lname)
+                if de:
+                    errors.append({"file": "public/data/ledger.json", "kind": "ledger_line_mismatch", "message": de})
 
             self._check_vendor_provenance(errors, warnings)
 
@@ -2138,9 +2238,18 @@ class PhysProofSiteEngine:
         lean_line_count_fn: Any,
         errors: List[Dict[str, Any]],
         warnings: List[Dict[str, Any]],
+        decl_line_error_fn: Any = None,
+        decl_line_warning_fn: Any = None,
     ) -> None:
-        links = re.findall(r"\]\((/[^)\s]+)\)", body) + re.findall(r'href="(/[^"]+)"', body)
-        for url in links:
+        # (link text, url); the text names the declaration an explore link should land on.
+        links: List[Tuple[str, str]] = []
+        with_text = set()
+        for m in re.finditer(r"\[((?:[^\[\]\n]|\[[^\]\n]*\])*)\]\((/[^)\s]+)\)", body):
+            links.append((m.group(1), m.group(2)))
+            with_text.add(m.end())
+        links += [("", m.group(1)) for m in re.finditer(r"\]\((/[^)\s]+)\)", body) if m.end() not in with_text]
+        links += [("", u) for u in re.findall(r'href="(/[^"]+)"', body)]
+        for text, url in links:
             parsed = urllib.parse.urlsplit(url)
             path = parsed.path.rstrip("/") or "/"
             if path == "/explore":
@@ -2155,6 +2264,13 @@ class PhysProofSiteEngine:
                             lc = lean_line_count_fn(mod)
                             if lc is not None and int(ln) > lc:
                                 errors.append({"file": f_rel, "kind": "link_line_oob", "message": f"Explore link {mod}:{ln} exceeds file length ({lc} lines)."})
+                            elif decl_line_error_fn is not None:
+                                de = decl_line_error_fn(mod, int(ln), decl_link_name(text))
+                                dw = decl_line_warning_fn(mod, int(ln)) if decl_line_warning_fn and not de else None
+                                if de:
+                                    errors.append({"file": f_rel, "kind": "link_line_mismatch", "message": de})
+                                elif dw:
+                                    warnings.append({"file": f_rel, "kind": "link_line_outside_decl", "message": dw})
             elif path.startswith("/papers/"):
                 sub = path[len("/papers/") :]
                 if sub != "archive" and sub not in paper_slugs:
@@ -4016,6 +4132,28 @@ def run_self_test(repo_root: pathlib.Path) -> int:
                 "site_validate_content accepted MDX with export/script",
             )
             pi_path.write_bytes(pi_orig)
+
+            # Line numbers must land on the declaration they name, not on a docstring above it
+            src_demo = "/-- Doc.\n\nProved honestly in -/\ntheorem Foo.bar : True := by\n  trivial\n\n#check @Foo.bar\n"
+            _assert(lean_decl_lines(src_demo, "PhysProof.Foo.bar") == [4], "lean_decl_lines missed a namespaced theorem")
+            _assert(lean_line_in_decl(src_demo, 5) and not lean_line_in_decl(src_demo, 3)
+                    and not lean_line_in_decl(src_demo, 7), "lean_line_in_decl misclassified a line")
+            _assert(decl_link_name("`PhysProof.Foo.bar`") == "PhysProof.Foo.bar" and decl_link_name("`Foo.lean:12`") is None
+                    and decl_link_name("`PhysProof/Foo.lean`") is None, "decl_link_name misread link text")
+            syn_path = tmp_root / "src" / "content" / "journal" / "09-synthesis.mdx"
+            ym_path = tmp_root / "src" / "content" / "papers" / "yang-mills-frontier.mdx"
+            syn_orig, ym_orig = syn_path.read_bytes(), ym_path.read_bytes()
+            syn_path.write_bytes(syn_orig.replace(b"StonesTheorem.lean&line=4864", b"StonesTheorem.lean&line=4848"))
+            ym_path.write_bytes(ym_orig.replace(b"    line: 4864", b"    line: 4848"))
+            _assert(syn_path.read_bytes() != syn_orig and ym_path.read_bytes() != ym_orig, "anchor fixture not applied")
+            _, val_line = engine.site_validate_content(check_shards=False)
+            _assert(
+                any(e["kind"] == "link_line_mismatch" and "4864" in e["message"] for e in val_line["errors"])
+                and any(w["kind"] == "anchor_line_outside_decl" and ":4848" in w["message"] for w in val_line["warnings"]),
+                f"drifted declaration lines not reported: {val_line['errors']} {val_line['warnings']}",
+            )
+            syn_path.write_bytes(syn_orig)
+            ym_path.write_bytes(ym_orig)
 
             # A quoted, commented or null 'order' is reported by the validator instead of crashing every listing tool
             j1_path = tmp_root / "src" / "content" / "journal" / "01-genesis.mdx"

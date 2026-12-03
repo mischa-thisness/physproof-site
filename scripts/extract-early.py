@@ -426,6 +426,50 @@ def paper_title_excerpt(d, pm):
     return clean_prose(title), excerpt_from_markdown(text)
 
 
+# A Lean declaration header: optional attributes and modifiers, a keyword, then the name.
+DECL_RE = re.compile(
+    r"^\s*(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|noncomputable|partial|unsafe|nonrec)\s+)*"
+    r"(?:theorem|lemma|def|abbrev|instance|structure|inductive|axiom|class|opaque)\s+([^\s:({\[]+)"
+)
+
+
+def decl_name_matches(declared, name):
+    """`theorem Foo.bar` inside `namespace PhysProof` declares PhysProof.Foo.bar, and so on."""
+    return declared == name or name.endswith("." + declared) or declared.endswith("." + name)
+
+
+def resolve_decl_line(text, name, line):
+    """1-based line where `name` is declared in text, nearest to the recorded line; None if absent."""
+    hits = [i for i, ln in enumerate(text.splitlines(), 1)
+            if (m := DECL_RE.match(ln)) and decl_name_matches(m.group(1), name)]
+    return min(hits, key=lambda i: (abs(i - line), i)) if hits else None
+
+
+def reresolve_decl_lines(obj, read_source):
+    """Point every {name, file, line} in obj at the line that declares name (in place).
+
+    progress-evidence.json records lines by hand and they drift onto docstrings and #check lines
+    as files change; the site highlights exactly that line. Returns the refs that did not resolve.
+    """
+    unresolved = []
+    if isinstance(obj, list):
+        for x in obj:
+            unresolved += reresolve_decl_lines(x, read_source)
+    elif isinstance(obj, dict):
+        name, f, line = obj.get("name"), obj.get("file"), obj.get("line")
+        if isinstance(name, str) and isinstance(f, str) and isinstance(line, int):
+            text = read_source(f)
+            found = resolve_decl_line(text, name, line) if text is not None else None
+            if found is None:
+                unresolved.append(f"{f}:{line} {name}")
+            else:
+                obj["line"] = found
+        for v in obj.values():
+            if isinstance(v, (dict, list)):
+                unresolved += reresolve_decl_lines(v, read_source)
+    return unresolved
+
+
 def reproject_committed_api():
     """Apply the allowlist to the committed public/api/state and /api/events (no corpus needed).
 
@@ -690,6 +734,16 @@ def generate(pub):
     scanned = require(axiom_census, "scanned", AX)
     pure = require(axiom_census, "pure", AX)
     archive_count = len(paper_dirs)
+    landmarks = require(progress_ev, "landmarks", PROGRESS)
+    dead_ends = require(progress_ev, "dead_ends", PROGRESS)
+
+    def read_lean(rel):
+        path = EARLY / rel
+        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
+
+    unresolved = reresolve_decl_lines([landmarks, dead_ends], read_lean)
+    if unresolved:
+        sys.exit("ERROR: ledger declarations not found in the Lean source:\n  " + "\n  ".join(unresolved))
 
     ledger = {
         "corpus": {
@@ -740,8 +794,8 @@ def generate(pub):
         },
         "phases": require(sorry_stats, "phases", SORRY + " stats"),
         "subareas": require(ig_stats, "subareas", IG + " stats"),
-        "landmarks": require(progress_ev, "landmarks", PROGRESS),
-        "dead_ends": require(progress_ev, "dead_ends", PROGRESS),
+        "landmarks": landmarks,
+        "dead_ends": dead_ends,
         "honest_note": require(proof_kind, "headline_done_scope", PK),
     }
     save_json(data / "ledger.json", ledger, compact=False)
@@ -1129,8 +1183,17 @@ def self_test():
         assert excerpt.startswith("The first sentence of the abstract is hard-wrapped across two lines"), excerpt
         assert paper_title_excerpt(d, {"title": "Manifest Title"})[0] == "Manifest Title"
         assert len(excerpt_from_markdown("# T\n\n" + "word " * 100)) <= 240
+    # Ledger declaration lines are re-pointed at the declaration, not left on its docstring.
+    lean = "/-- Proved honestly in\nthe kernel. -/\ntheorem stones (x : Nat) : True := trivial\n#check @stones\n" \
+           "namespace Foo\nprivate noncomputable def bar : Nat := 0\nend Foo\n"
+    refs = {"declaration": {"name": "PhysProof.stones", "file": "A.lean", "line": 1},
+            "supporting_sources": [{"name": "PhysProof.Foo.bar", "file": "A.lean", "line": 9},
+                                   {"name": "PhysProof.gone", "file": "A.lean", "line": 2}]}
+    missing = reresolve_decl_lines(refs, lambda f: lean if f == "A.lean" else None)
+    assert refs["declaration"]["line"] == 3 and refs["supporting_sources"][0]["line"] == 6, refs
+    assert missing == ["A.lean:2 PhysProof.gone"], missing
     print("extract-early self-test PASSED (allowlist projection, leak guard, curve placement, "
-          "required inputs, atlas completeness, archive excerpts).")
+          "required inputs, atlas completeness, archive excerpts, declaration lines).")
 
 
 if __name__ == "__main__":
