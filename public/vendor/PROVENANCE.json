@@ -1,7 +1,7 @@
 {
   "generator": "scripts/build-visualizers.mjs",
   "generatedAt": null,
-  "note": "Bootstrap record of the bundles committed before provenance tracking existed: the output hashes pin the current files, but the PhysProof-early commit and input hashes were not recorded at build time. The next run of scripts/build-visualizers.mjs replaces this file with a full record.",
+  "note": "Bootstrap record of the bundles committed before provenance tracking existed: the output hashes pin the current files, but the PhysProof-early commit and input hashes were not recorded at build time. The next run of scripts/build-visualizers.mjs replaces this file with a full record. vendor/purify.min.js is DOMPurify 3.5.1 copied from node_modules (pinned devDependency) with its sourceMappingURL comment removed, as scripts/build-visualizers.mjs does.",
   "source": {
     "repository": "PhysProof-early",
     "commit": null,
@@ -9,7 +9,9 @@
   },
   "outputs": {
     "vendor/atlas.js": "f3a8fd2e2d3eae62c6ce54b3cf479abd6dc84028daf38e2ed8badd8079683c3e",
-    "vendor/argon.js": "a166fb24e7cc3f7fcb40f26b0a57dc3174a3e290bd5f1cc4964d5f1cc1c47a49"
+    "vendor/argon.js": "a166fb24e7cc3f7fcb40f26b0a57dc3174a3e290bd5f1cc4964d5f1cc1c47a49",
+    "vendor/purify.min.js": "e2b2eb392a362df483ef5e198d55357c566c9e201091e05d84bd60547edd2f35"
   },
+  "dompurify": "3.5.1",
   "inputs": {}
 }

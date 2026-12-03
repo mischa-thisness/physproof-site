@@ -2,6 +2,7 @@ import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -53,6 +54,19 @@ const gitOutput = (...args) => {
 };
 mkdirSync(path.join(SITE_PUBLIC, 'atlas'), { recursive: true });
 mkdirSync(path.join(SITE_PUBLIC, 'argon'), { recursive: true });
+
+// 0. Self-host DOMPurify for /argon from the exact version pinned in package.json (devDependency)
+// instead of the jsDelivr <script> the upstream Argon shell emits. The trailing sourceMappingURL
+// comment is dropped because the .map file is not shipped.
+const require = createRequire(import.meta.url);
+const PURIFY_SRC = require.resolve('dompurify/dist/purify.min.js');
+const PURIFY_VERSION = JSON.parse(readFileSync(require.resolve('dompurify/package.json'), 'utf8')).version;
+recordInput(PURIFY_SRC);
+const purifyJs = readFileSync(PURIFY_SRC, 'utf8')
+  .replace(/\r\n/g, '\n')
+  .replace(/\n?\/\/# sourceMappingURL=\S+\s*$/, '\n');
+writeFileSync(path.join(OUT_DIR, 'purify.min.js'), purifyJs);
+console.log(`Copied DOMPurify ${PURIFY_VERSION} to public/vendor/purify.min.js (${purifyJs.length.toLocaleString()} bytes)`);
 
 // 1. Bundle 2D Proof Atlas client directly from read-only PhysProof-early source
 const atlas = await build({
@@ -191,6 +205,24 @@ argonHtml = argonHtml
     '<script src="/vendor/static-api-shim.js"></script>\n  <script src="/vendor/argon.js" defer></script>'
   );
 
+// Swap the upstream CDN DOMPurify for the self-hosted copy plus the fail-closed guard
+// (public/vendor/purify-guard.js). Both are deferred, so they run in order before argon.js.
+// Fail loudly if the upstream tag changes shape: shipping argon.js without a sanitiser would
+// re-enable its regex fallback.
+const CDN_PURIFY_RE = /<script\b[^>]*\bsrc="https:\/\/cdn\.jsdelivr\.net\/npm\/dompurify@[^"]*"[^>]*><\/script>/;
+if (!CDN_PURIFY_RE.test(argonHtml)) {
+  console.error('ERROR: Argon shell no longer contains the jsDelivr DOMPurify <script>; update the self-hosting patch.');
+  process.exit(1);
+}
+argonHtml = argonHtml.replace(
+  CDN_PURIFY_RE,
+  '<script defer src="/vendor/purify.min.js"></script>\n  <script defer src="/vendor/purify-guard.js"></script>'
+);
+if (/<script\b[^>]*\bsrc="(?:https?:)?\/\//i.test(argonHtml)) {
+  console.error('ERROR: Argon shell still loads a script from an external origin.');
+  process.exit(1);
+}
+
 writeFileSync(path.join(SITE_PUBLIC, 'argon/index.html'), argonHtml);
 console.log(`Built public/argon/index.html (${argonHtml.length.toLocaleString()} bytes)`);
 
@@ -208,7 +240,9 @@ const provenance = {
   outputs: {
     'vendor/atlas.js': sha256(atlas.outputFiles[0].text),
     'vendor/argon.js': sha256(argon.outputFiles[0].text),
+    'vendor/purify.min.js': sha256(purifyJs),
   },
+  dompurify: PURIFY_VERSION,
   inputs: sortedInputs,
 };
 writeFileSync(path.join(OUT_DIR, 'PROVENANCE.json'), JSON.stringify(provenance, null, 2) + '\n');

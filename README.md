@@ -44,7 +44,7 @@ Licensed under the [MIT License](LICENSE). Sibling pure Lean 4 library: **[misch
   - **8 Distilled Flagship Papers (`/papers/*`):** KaTeX-typeset longform editions covering *AWARENESS A1–A4*, *Constructive Yang–Mills & the 3×3 Vault*, *Proof Indigestion*, *Tegmark Vericoding*, *P vs NP*, *Language of Thought (PNAS 2026)*, *376 Empirical Benchmarks*, and *It from Bit* — each with an explicit Honest Debt Manifest, clickable Lean 4 source anchors, and 1-click BibTeX citation export.
   - **30 Legacy Manuscripts Archive (`/papers/archive`):** Complete audited manifest catalog of all historical `Papers/` directories.
   - **10 Era Journal Chapters + Searchable 987-Session Chronicle (`/journal/*`) & 1,062-Session Playback Scrubber (`/live`):** Synchronized growth curves, honest-audit resets, and milestone replay running purely on static JSON.
-  - **Three Observatory Scales (`/explore`, `/atlas`, `/argon`):** Instant 1,367-module explorer with static Lean source drawer, GPU-accelerated 2D Proof Atlas (`42,334` nodes / `177,746` edges), and 3D Argon WebGL2 + WebAssembly cosmos — all served with zero runtime Workers, zero KV, and zero external CDNs.
+  - **Three Observatory Scales (`/explore`, `/atlas`, `/argon`):** Instant 1,367-module explorer with static Lean source drawer, GPU-accelerated 2D Proof Atlas (`42,334` nodes / `177,746` edges), and 3D Argon WebGL2 + WebAssembly cosmos — all served with zero runtime Workers, zero KV, and zero external CDNs (Argon's SVG sanitiser, DOMPurify, is self-hosted at `/vendor/purify.min.js` from the version pinned in `package.json` and fails closed if it does not load).
 
 ---
 
