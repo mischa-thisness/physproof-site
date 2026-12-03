@@ -1,4 +1,4 @@
-import { build } from 'esbuild';
+import { build, version as ESBUILD_VERSION } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -105,44 +105,69 @@ if (PURIFY_CHECK || PURIFY_ONLY) {
   process.exit(0);
 }
 
-writeFileSync(PURIFY_OUT, purifyJs);
-console.log(`Copied DOMPurify ${PURIFY_VERSION} to public/vendor/purify.min.js (${purifyJs.length.toLocaleString()} bytes)`);
+// Every output is generated in memory first and written only after all of them succeeded, so a
+// missing input or a failed patch leaves the committed bundles and shells untouched (never a mix
+// of new bundles and stale shells).
+const staged = new Map(); // absolute path -> contents
+const stage = (abs, contents) => staged.set(abs, contents);
+const relOut = (abs) => path.relative(SITE_PUBLIC, abs).split(path.sep).join('/');
 
-// 1. Bundle 2D Proof Atlas client directly from read-only PhysProof-early source
-const atlas = await build({
-  entryPoints: [path.join(EARLY_DASH, 'src/atlas/main.js')],
-  bundle: true,
-  format: 'iife',
-  write: false,
-  charset: 'ascii',
-  target: 'es2022',
-  minify: true,
-  legalComments: 'none',
-  metafile: true,
-});
-recordMetafileInputs(atlas);
-writeFileSync(path.join(OUT_DIR, 'atlas.js'), atlas.outputFiles[0].text);
-console.log(`Built public/vendor/atlas.js (${atlas.outputFiles[0].text.length.toLocaleString()} bytes)`);
+// String patches against the upstream shells must match: String.replace returns its input
+// unchanged on a miss, which would silently ship the v1 nav or drop the static-api-shim <script>.
+// The replacement is inserted literally (no `$&`-style expansion).
+const mustReplace = (text, pattern, replacement, label, { optional = false } = {}) => {
+  let count = 0;
+  const out = text.replace(pattern, () => {
+    count++;
+    return replacement;
+  });
+  if (count === 0) {
+    if (optional) {
+      console.warn(`WARN: shell patch "${label}" matched nothing (optional, skipped).`);
+      return text;
+    }
+    throw new Error(`Shell patch "${label}" matched nothing; the upstream shell changed, update scripts/build-visualizers.mjs.`);
+  }
+  return out;
+};
 
-// 2. Bundle 3D Argon WebGL2 + WebAssembly client directly from read-only PhysProof-early source
-const argon = await build({
-  entryPoints: [path.join(EARLY_DASH, 'src/argon/app.js')],
-  bundle: true,
-  format: 'iife',
-  write: false,
-  charset: 'ascii',
-  target: 'es2022',
-  minify: true,
-  legalComments: 'none',
-  metafile: true,
-});
-recordMetafileInputs(argon);
-writeFileSync(path.join(OUT_DIR, 'argon.js'), argon.outputFiles[0].text);
-console.log(`Built public/vendor/argon.js (${argon.outputFiles[0].text.length.toLocaleString()} bytes)`);
-
-// 3. Emit harmonized Swiss-Monograph-nav static shells for /atlas and /argon
 const manifest = JSON.parse(readFileSync(path.join(SITE_PUBLIC, 'api/atlas/manifest/v2'), 'utf8'));
 const binHash = manifest.hash || '';
+if (!binHash) throw new Error('public/api/atlas/manifest/v2 has no "hash"; regenerate the Atlas data first.');
+
+stage(PURIFY_OUT, purifyJs);
+
+// Legal comments (licence banners of bundled dependencies) are kept in <bundle>.LEGAL.txt next to
+// each bundle, linked from a comment at its end, so the shipped third-party code stays attributable.
+const bundle = async (entry, outName) => {
+  const outfile = path.join(OUT_DIR, outName);
+  const result = await build({
+    entryPoints: [path.join(EARLY_DASH, entry)],
+    bundle: true,
+    format: 'iife',
+    write: false,
+    outfile,
+    charset: 'ascii',
+    target: 'es2022',
+    minify: true,
+    legalComments: 'linked',
+    metafile: true,
+  });
+  recordMetafileInputs(result);
+  const js = result.outputFiles.find((f) => path.resolve(f.path) === path.resolve(outfile));
+  if (!js) throw new Error(`esbuild produced no ${outName}`);
+  const files = result.outputFiles.map((f) => ({ abs: path.resolve(f.path), text: f.text }));
+  for (const f of files) stage(f.abs, f.text);
+  return { js: js.text, files };
+};
+
+// 1. Bundle 2D Proof Atlas client directly from read-only PhysProof-early source
+const atlas = await bundle('src/atlas/main.js', 'atlas.js');
+
+// 2. Bundle 3D Argon WebGL2 + WebAssembly client directly from read-only PhysProof-early source
+const argon = await bundle('src/argon/app.js', 'argon.js');
+
+// 3. Emit harmonized Swiss-Monograph-nav static shells for /atlas and /argon
 
 // NOTE: the shell modules are executed in Node (not just bundled), so this script trusts the
 // PhysProof-early checkout it points at. Their hashes are recorded in PROVENANCE.json for review.
@@ -166,24 +191,30 @@ const V2_ATLAS_STYLE_PATCH = `<style>
 #atlas-search-wrap { flex: 0 1 210px; min-width: 140px; }
 </style></head>`;
 
-atlasHtml = atlasHtml
-  .replace(/@font-face\s*\{\s*font-family:'JetBrains Mono';[^}]*jetbrains-mono-v21-latin-(?:600|700)\.woff2[^}]*\}/g, '')
-  .replace(
-    /<nav class="pp-scale-switcher a-desktop-only"[\s\S]*?<\/nav>/,
-    V2_ATLAS_NAV
-  )
-  .replace(
-    /<a class="a-back" href="\/"[^>]*>.*?<\/a>/,
-    '<a class="a-back" href="/explore" title="Back to PhysProof Explorer">&larr; Explorer</a>'
-  )
-  .replace('</head>', V2_ATLAS_STYLE_PATCH)
-  .replace(
-    '<script defer src="/vendor/atlas.js"></script>',
-    '<script src="/vendor/static-api-shim.js"></script>\n<script defer src="/vendor/atlas.js"></script>'
-  );
+// Dropping the unused JetBrains Mono 600/700 faces only saves bytes, so it may miss.
+atlasHtml = mustReplace(
+  atlasHtml,
+  /@font-face\s*\{\s*font-family:'JetBrains Mono';[^}]*jetbrains-mono-v21-latin-(?:600|700)\.woff2[^}]*\}/g,
+  '',
+  'atlas: drop JetBrains Mono 600/700',
+  { optional: true }
+);
+atlasHtml = mustReplace(atlasHtml, /<nav class="pp-scale-switcher a-desktop-only"[\s\S]*?<\/nav>/, V2_ATLAS_NAV, 'atlas: v2 nav');
+atlasHtml = mustReplace(
+  atlasHtml,
+  /<a class="a-back" href="\/"[^>]*>.*?<\/a>/,
+  '<a class="a-back" href="/explore" title="Back to PhysProof Explorer">&larr; Explorer</a>',
+  'atlas: back link'
+);
+atlasHtml = mustReplace(atlasHtml, '</head>', V2_ATLAS_STYLE_PATCH, 'atlas: style patch');
+atlasHtml = mustReplace(
+  atlasHtml,
+  '<script defer src="/vendor/atlas.js"></script>',
+  '<script src="/vendor/static-api-shim.js"></script>\n<script defer src="/vendor/atlas.js"></script>',
+  'atlas: static-api-shim <script>'
+);
 
-writeFileSync(path.join(SITE_PUBLIC, 'atlas/index.html'), atlasHtml);
-console.log(`Built public/atlas/index.html (${atlasHtml.length.toLocaleString()} bytes)`);
+stage(path.join(SITE_PUBLIC, 'atlas/index.html'), atlasHtml);
 
 const ARGON_SHELL = path.join(EARLY_DASH, 'src/argon/shell.js');
 recordInput(ARGON_SHELL);
@@ -220,30 +251,34 @@ const V2_ARGON_FOOTER_LINKS = `<div style="display:flex;gap:8px;align-items:cent
       <a href="/live" style="color:var(--violet);text-decoration:none">Live Replay</a>
     </div>`;
 
-argonHtml = argonHtml
-  .replace('WASM + WebGL2 LIVE', 'WASM + WebGL2 · 001–1062')
-  .replace(
-    /<nav class="pp-scale-switcher"[\s\S]*?<\/nav>/,
-    V2_ARGON_NAV
-  )
-  .replace(
-    /<a class="argon-ctrl-btn" href="\/cluster-area-law"[\s\S]*?<\/a>/,
-    '<a class="argon-ctrl-btn" href="/papers/yang-mills-frontier" title="Read Constructive Yang-Mills Flagship Paper">◈ Yang–Mills ↗</a>'
-  )
-  .replace(
-    /<a class="argon-ctrl-btn" href="\/classic"[\s\S]*?<\/a>/,
-    '<a class="argon-ctrl-btn" href="/explore" title="Open Swiss Module Explorer">Explorer ↗</a>'
-  )
-  .replace('</head>', V2_ARGON_STYLE_PATCH)
-  .replace(
-    /<div style="display:flex;gap:8px;align-items:center;font-family:var\(--font-mono\);font-size:11px;color:var\(--fg-dim\);white-space:nowrap">[\s\S]*?<\/div>\s*<\/footer>/,
-    V2_ARGON_FOOTER_LINKS + '\n  </footer>'
-  )
-  .replace('<script src="/glossary-tooltips.js" defer></script>', '')
-  .replace(
-    '<script src="/argon.js" defer></script>',
-    '<script src="/vendor/static-api-shim.js"></script>\n  <script src="/vendor/argon.js" defer></script>'
-  );
+argonHtml = mustReplace(argonHtml, 'WASM + WebGL2 LIVE', 'WASM + WebGL2 · 001–1062', 'argon: session badge');
+argonHtml = mustReplace(argonHtml, /<nav class="pp-scale-switcher"[\s\S]*?<\/nav>/, V2_ARGON_NAV, 'argon: v2 nav');
+argonHtml = mustReplace(
+  argonHtml,
+  /<a class="argon-ctrl-btn" href="\/cluster-area-law"[\s\S]*?<\/a>/,
+  '<a class="argon-ctrl-btn" href="/papers/yang-mills-frontier" title="Read Constructive Yang-Mills Flagship Paper">◈ Yang–Mills ↗</a>',
+  'argon: Yang-Mills button'
+);
+argonHtml = mustReplace(
+  argonHtml,
+  /<a class="argon-ctrl-btn" href="\/classic"[\s\S]*?<\/a>/,
+  '<a class="argon-ctrl-btn" href="/explore" title="Open Swiss Module Explorer">Explorer ↗</a>',
+  'argon: Explorer button'
+);
+argonHtml = mustReplace(argonHtml, '</head>', V2_ARGON_STYLE_PATCH, 'argon: style patch');
+argonHtml = mustReplace(
+  argonHtml,
+  /<div style="display:flex;gap:8px;align-items:center;font-family:var\(--font-mono\);font-size:11px;color:var\(--fg-dim\);white-space:nowrap">[\s\S]*?<\/div>\s*<\/footer>/,
+  V2_ARGON_FOOTER_LINKS + '\n  </footer>',
+  'argon: footer links'
+);
+argonHtml = mustReplace(argonHtml, '<script src="/glossary-tooltips.js" defer></script>', '', 'argon: drop glossary-tooltips.js');
+argonHtml = mustReplace(
+  argonHtml,
+  '<script src="/argon.js" defer></script>',
+  '<script src="/vendor/static-api-shim.js"></script>\n  <script src="/vendor/argon.js" defer></script>',
+  'argon: static-api-shim <script>'
+);
 
 // Swap the upstream CDN DOMPurify for the self-hosted copy plus the fail-closed guard
 // (public/vendor/purify-guard.js). Both are deferred, so they run in order before argon.js.
@@ -263,10 +298,14 @@ if (/<script\b[^>]*\bsrc="(?:https?:)?\/\//i.test(argonHtml)) {
   process.exit(1);
 }
 
-writeFileSync(path.join(SITE_PUBLIC, 'argon/index.html'), argonHtml);
-console.log(`Built public/argon/index.html (${argonHtml.length.toLocaleString()} bytes)`);
+stage(path.join(SITE_PUBLIC, 'argon/index.html'), argonHtml);
 
-// 4. Record provenance of the shipped bundles
+// 4. Everything generated: write the staged outputs, then their provenance record.
+for (const [abs, contents] of staged) {
+  mkdirSync(path.dirname(abs), { recursive: true });
+  writeFileSync(abs, contents);
+  console.log(`Wrote public/${relOut(abs)} (${contents.length.toLocaleString()} bytes)`);
+}
 const sortedInputs = Object.fromEntries(Object.entries(provenanceInputs).sort(([a], [b]) => a.localeCompare(b)));
 const sourceStatus = gitOutput('status', '--porcelain');
 const provenance = {
@@ -277,11 +316,12 @@ const provenance = {
     commit: gitOutput('rev-parse', 'HEAD'),
     dirty: sourceStatus === null ? null : sourceStatus.length > 0,
   },
-  outputs: {
-    'vendor/atlas.js': sha256(atlas.outputFiles[0].text),
-    'vendor/argon.js': sha256(argon.outputFiles[0].text),
-    'vendor/purify.min.js': sha256(purifyJs),
-  },
+  outputs: Object.fromEntries(
+    [...atlas.files, ...argon.files, { abs: PURIFY_OUT, text: purifyJs }]
+      .map((f) => [relOut(f.abs), sha256(f.text)])
+      .sort(([a], [b]) => a.localeCompare(b))
+  ),
+  esbuild: ESBUILD_VERSION,
   dompurify: PURIFY_VERSION,
   inputs: sortedInputs,
 };
