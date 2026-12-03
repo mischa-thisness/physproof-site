@@ -21,8 +21,9 @@ Pure Python 3.9+ stdlib (zero pip dependencies). Works on macOS, Windows, and Li
        POST /api/v1/journal            Create or update an Era Journal MDX chapter (with dry_run)
        POST /api/v1/build              Run npm run build / extract / visualizers pipelines
        POST /api/v1/tool/<name>        Direct REST dispatch to any of the 10 MCP tools
-     Every HTTP request needs Authorization: Bearer <token> (--token, PHYSPROOF_SITE_MCP_TOKEN, config,
+     Every HTTP request needs Authorization: Bearer <token> (PHYSPROOF_SITE_MCP_TOKEN, --token-file, config,
      or a token generated into ~/.config/physproof-site/http-token) and a loopback/allowlisted Host header.
+     Non-loopback binds need a 32+ character configured token and TLS (--tls-cert/--tls-key) or --insecure-plain-http.
   3. Config Generator (--print-config [http|stdio|claude|cursor|antigravity|codex|vscode]).
   4. Isolated Self-Test (--self-test): exercises all protocols, read/write tools, validators,
      security guardrails, and live HTTP/SSE endpoints in a temporary sandbox without mutating
@@ -199,6 +200,39 @@ def constant_time_bearer_ok(auth_header: str, expected_token: str) -> bool:
 def is_loopback_host(host: str) -> bool:
     h = host.strip().lower()
     return h in ("127.0.0.1", "localhost", "::1")
+
+
+# Configured tokens for non-loopback listeners must be at least this long (the generated token is 43).
+MIN_REMOTE_TOKEN_LEN = 32
+
+
+def check_bind_policy(host: str, token: str, tls: bool, insecure_plain_http: bool) -> Optional[str]:
+    """Why --http must not bind host with this token / transport, or None if it may.
+
+    Loopback binds only need some token. Any other bind (0.0.0.0, LAN, VPN) needs an explicitly
+    configured token of MIN_REMOTE_TOKEN_LEN+ characters and either TLS or an explicit
+    --insecure-plain-http (for networks that already encrypt, such as a WireGuard/Tailscale link).
+    """
+    if is_loopback_host(host):
+        return None
+    if not token:
+        return (
+            f"Refusing to bind non-loopback host {host!r} without an explicitly configured token. "
+            "Set PHYSPROOF_SITE_MCP_TOKEN or use --token-file <file> for remote bindings."
+        )
+    if len(token) < MIN_REMOTE_TOKEN_LEN:
+        return (
+            f"Refusing to bind non-loopback host {host!r} with a {len(token)}-character token; "
+            f"remote bindings need at least {MIN_REMOTE_TOKEN_LEN} characters "
+            "(for example: python -c \"import secrets; print(secrets.token_urlsafe(32))\")."
+        )
+    if not tls and not insecure_plain_http:
+        return (
+            f"Refusing to serve non-loopback host {host!r} over plain HTTP: the bearer token would cross the "
+            "network unencrypted. Pass --tls-cert <pem> --tls-key <pem>, or --insecure-plain-http if the "
+            "network itself is encrypted (for example a Tailscale/WireGuard address)."
+        )
+    return None
 
 
 def detect_repo_root(override: Optional[str] = None) -> pathlib.Path:
@@ -2677,6 +2711,24 @@ class ThreadingMCPHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer
         super().__init__(server_address, MCPHTTPRequestHandler)
         self.allowed_hosts = build_allowed_hosts(str(server_address[0]), int(self.server_address[1]))
 
+    def enable_tls(self, cert_file: str, key_file: str) -> None:
+        """Serve HTTPS. The handshake runs in the per-connection thread (see finish_request), not in accept()."""
+        import ssl
+
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(certfile=cert_file, keyfile=key_file)
+        self.socket = ctx.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
+
+    def finish_request(self, request: Any, client_address: Any) -> None:
+        if hasattr(request, "do_handshake"):
+            try:
+                request.settimeout(MCPHTTPRequestHandler.timeout)
+                request.do_handshake()
+            except OSError:  # ssl.SSLError is an OSError: plain-HTTP probes, timeouts, bad clients
+                return
+        super().finish_request(request, client_address)
+
 
 def _host_entry(host: str, port: int) -> str:
     h = host.strip().lower()
@@ -3683,6 +3735,14 @@ def run_self_test(repo_root: pathlib.Path) -> int:
                     raise AssertionError("HTTP server started without a token")
                 except ValueError:
                     pass
+                # Non-loopback bind policy: configured token of 32+ chars and TLS or an explicit plain-HTTP opt-in
+                strong = "s" * MIN_REMOTE_TOKEN_LEN
+                _assert(check_bind_policy("127.0.0.1", "short", False, False) is None, "loopback bind wrongly refused")
+                _assert(check_bind_policy("0.0.0.0", "", True, False) is not None, "remote bind without token allowed")
+                _assert(check_bind_policy("0.0.0.0", "s" * (MIN_REMOTE_TOKEN_LEN - 1), True, False) is not None, "short token allowed on remote bind")
+                _assert(check_bind_policy("0.0.0.0", strong, False, False) is not None, "plain HTTP remote bind allowed without opt-in")
+                _assert(check_bind_policy("0.0.0.0", strong, True, False) is None, "TLS remote bind refused")
+                _assert(check_bind_policy("0.0.0.0", strong, False, True) is None, "--insecure-plain-http remote bind refused")
                 _assert(_expect_http_error(urllib.request.Request(f"{base}/api/v1/status", headers={**auth_h, "Host": f"rebind.example:{port}"}), 421, "foreign Host")["error"] == "invalid_host", "foreign Host not rejected as invalid_host")
                 _expect_http_error(urllib.request.Request(f"{base}/api/v1/status", headers={**auth_h, "Host": "127.0.0.1"}), 421, "Host with wrong port")
                 with urllib.request.urlopen(urllib.request.Request(f"{base}/api/v1/status", headers={**auth_h, "Host": f"localhost:{port}"}), timeout=5) as resp:
@@ -3825,7 +3885,11 @@ def main() -> None:
     parser.add_argument("--http", action="store_true", help="Run Streamable HTTP MCP + REST API v1 + SSE server")
     parser.add_argument("--host", default=DEFAULT_HOST, help=f"HTTP bind host (default: {DEFAULT_HOST})")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"HTTP bind port (default: {DEFAULT_PORT})")
-    parser.add_argument("--token", default="", help="Bearer token for --http (or set PHYSPROOF_SITE_MCP_TOKEN); if unset, a random token is generated into ~/.config/physproof-site/http-token")
+    parser.add_argument("--token", default="", help="Deprecated (visible in the process list): bearer token for --http. Prefer PHYSPROOF_SITE_MCP_TOKEN or --token-file; if none is set, a random token is generated into ~/.config/physproof-site/http-token")
+    parser.add_argument("--token-file", default="", help="Read the --http bearer token from this user-only file")
+    parser.add_argument("--tls-cert", default="", help="PEM certificate chain: serve HTTPS (required, with --tls-key, for non-loopback --host unless --insecure-plain-http)")
+    parser.add_argument("--tls-key", default="", help="PEM private key for --tls-cert")
+    parser.add_argument("--insecure-plain-http", action="store_true", help="Allow plain HTTP on a non-loopback --host (only on networks that already encrypt, such as Tailscale/WireGuard)")
     parser.add_argument("--repo-root", default="", help="Optional physproof-site repository path override")
     parser.add_argument(
         "--print-config",
@@ -3847,27 +3911,52 @@ def main() -> None:
     engine = PhysProofSiteEngine(repo_root=repo_root)
 
     if args.http:
-        # An explicitly configured token (--token, env or config) wins; the generated token file is the fallback.
-        token = get_remote_token(args.token, token_path=pathlib.Path(os.devnull))
-        token_source = "configured (--token / PHYSPROOF_SITE_MCP_TOKEN / config agent_remote_token)"
-        if not token:
-            if not is_loopback_host(args.host):
-                sys.stderr.write(
-                    f"ERROR: Refusing to bind non-loopback host {args.host!r} without an explicitly configured token.\n"
-                    "Set PHYSPROOF_SITE_MCP_TOKEN or pass --token <strong-secret> for remote bindings.\n"
-                )
+        if args.token:
+            sys.stderr.write(
+                "WARNING: --token is deprecated: the value is visible to other users in the process list. "
+                "Use PHYSPROOF_SITE_MCP_TOKEN or --token-file instead.\n"
+            )
+        cli_token = args.token
+        if args.token_file:
+            cli_token = read_token_file(pathlib.Path(args.token_file).expanduser())
+            if not cli_token:
+                sys.stderr.write(f"ERROR: --token-file {args.token_file!r} is unreadable, too open or holds fewer than 16 characters.\n")
                 sys.exit(2)
+        if bool(args.tls_cert) != bool(args.tls_key):
+            sys.stderr.write("ERROR: --tls-cert and --tls-key must be given together.\n")
+            sys.exit(2)
+        use_tls = bool(args.tls_cert)
+        # An explicitly configured token (--token-file, --token, env or config) wins; the generated token file is the fallback.
+        token = get_remote_token(cli_token, token_path=pathlib.Path(os.devnull))
+        token_source = "configured (--token-file / PHYSPROOF_SITE_MCP_TOKEN / config agent_remote_token / --token)"
+        problem = check_bind_policy(args.host, token, use_tls, args.insecure_plain_http)
+        if problem:
+            sys.stderr.write(f"ERROR: {problem}\n")
+            sys.exit(2)
+        if token and len(token) < MIN_REMOTE_TOKEN_LEN:
+            sys.stderr.write(f"WARNING: the configured token has fewer than {MIN_REMOTE_TOKEN_LEN} characters; use a longer random secret.\n")
+        if not is_loopback_host(args.host) and not use_tls:
+            sys.stderr.write("WARNING: --insecure-plain-http: the bearer token and all traffic cross the network unencrypted.\n")
+        if not token:
             try:
                 token = read_or_create_token_file(HTTP_TOKEN_PATH)
             except OSError as exc:
                 sys.stderr.write(
                     f"ERROR: Could not create the HTTP token file {HTTP_TOKEN_PATH}: {exc}\n"
-                    "Set PHYSPROOF_SITE_MCP_TOKEN or pass --token <strong-secret>.\n"
+                    "Set PHYSPROOF_SITE_MCP_TOKEN or pass --token-file <file>.\n"
                 )
                 sys.exit(2)
             token_source = f"generated, stored in {HTTP_TOKEN_PATH} (user-only file)"
-        base_url = f"http://{args.host}:{args.port}"
+        url_host = f"[{args.host}]" if ":" in args.host and not args.host.startswith("[") else args.host
+        base_url = f"{'https' if use_tls else 'http'}://{url_host}:{args.port}"
         srv = ThreadingMCPHTTPServer((args.host, args.port), engine=engine, token=token, base_url=base_url)
+        if use_tls:
+            try:
+                srv.enable_tls(args.tls_cert, args.tls_key)
+            except (OSError, ValueError) as exc:
+                srv.server_close()
+                sys.stderr.write(f"ERROR: Could not load the TLS certificate/key: {exc}\n")
+                sys.exit(2)
         sys.stderr.write(
             f"[{SERVER_NAME} v{SERVER_VERSION}] Listening on {base_url}\n"
             f"  MCP Streamable HTTP : {base_url}/mcp\n"

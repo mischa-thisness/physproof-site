@@ -35,7 +35,7 @@ Start the local HTTP server:
 python3 mcp/physproof_site_mcp.py --http --port 18436
 ```
 
-The HTTP listener always requires `Authorization: Bearer <token>`. If no token is configured (`--token`, `PHYSPROOF_SITE_MCP_TOKEN`, or `agent_remote_token` in `~/.config/physproof-site/config.json`), the server generates a random one on first start, stores it in `~/.config/physproof-site/http-token` (user-only file) and prints that path, not the value. Stdio proxy mode (`PHYSPROOF_SITE_MCP_URL`) reads the same file automatically.
+The HTTP listener always requires `Authorization: Bearer <token>`. If no token is configured (`PHYSPROOF_SITE_MCP_TOKEN`, `--token-file <file>`, `agent_remote_token` in `~/.config/physproof-site/config.json`, or the deprecated `--token`, whose value shows up in the process list), the server generates a random one on first start, stores it in `~/.config/physproof-site/http-token` (user-only file) and prints that path, not the value. Stdio proxy mode (`PHYSPROOF_SITE_MCP_URL`) reads the same file automatically.
 
 Connect from **Antigravity, Cursor, Claude Code, Codex, Windsurf, or OpenAI Agents SDK**:
 
@@ -135,8 +135,8 @@ curl -N -H "$AUTH" http://127.0.0.1:18436/api/v1/events
 
 ## Security Guardrails & Verification
 
-- **Loopback-Only by Default (`127.0.0.1:18436`):** Refuses to start on non-loopback hosts (`0.0.0.0`, LAN, Tailscale) unless a Bearer token (`PHYSPROOF_SITE_MCP_TOKEN` or `--token`) is explicitly configured.
-- **Mandatory Constant-Time Bearer Auth:** Every HTTP request needs `Authorization: Bearer <token>`, verified with `hmac.compare_digest` (configured via `PHYSPROOF_SITE_MCP_TOKEN`, `--token`, or `~/.config/physproof-site/config.json` -> `agent_remote_token`; otherwise generated into `~/.config/physproof-site/http-token`). Missing or wrong tokens get `401 unauthorized` before any work is done.
+- **Loopback-Only by Default (`127.0.0.1:18436`):** Refuses to start on non-loopback hosts (`0.0.0.0`, LAN, Tailscale) unless a Bearer token (`PHYSPROOF_SITE_MCP_TOKEN` or `--token-file`) of at least 32 characters is explicitly configured and the listener uses TLS (`--tls-cert`/`--tls-key`) or was started with `--insecure-plain-http`.
+- **Mandatory Constant-Time Bearer Auth:** Every HTTP request needs `Authorization: Bearer <token>`, verified with `hmac.compare_digest` (configured via `PHYSPROOF_SITE_MCP_TOKEN`, `--token-file`, the deprecated `--token`, or `~/.config/physproof-site/config.json` -> `agent_remote_token`; otherwise generated into `~/.config/physproof-site/http-token`). Missing or wrong tokens get `401 unauthorized` before any work is done.
 - **DNS-Rebinding Protection (Host check):** The `Host` header must be `127.0.0.1:<port>`, `localhost:<port>`, `[::1]:<port>`, the bind host, or a name listed in `PHYSPROOF_SITE_MCP_ALLOWED_HOSTS` (comma-separated); anything else gets `421 invalid_host`.
 - **Browser CSRF Protection:** Requests carrying an `Origin:` header (`403 browser_origin_forbidden`) or a `Sec-Fetch-Site` value other than `none` (`403 browser_fetch_forbidden`, which also covers no-cors GETs) are rejected, and `POST` bodies must be `Content-Type: application/json` (`415`). Responses carry `Cache-Control: no-store`.
 - **Resource Limits:** Sockets time out after 30 s, at most 8 SSE subscribers are served at once (`503 too_many_subscribers`), and at most 2 full `/api/v1/validate` or `scope=lean_source` searches run concurrently (`429 busy`). Validator messages use repository-relative paths.

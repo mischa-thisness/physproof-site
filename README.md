@@ -70,7 +70,7 @@ Connect any MCP-compatible coding agent (**Claude Code, Claude Desktop, Antigrav
 ```bash
 python3 mcp/physproof_site_mcp.py --http --port 18436
 ```
-The HTTP listener always requires a Bearer token: set `PHYSPROOF_SITE_MCP_TOKEN` (or `--token`), or let the first start generate one into `~/.config/physproof-site/http-token`.
+The HTTP listener always requires a Bearer token: set `PHYSPROOF_SITE_MCP_TOKEN` (or `--token-file <file>`), or let the first start generate one into `~/.config/physproof-site/http-token`. Non-loopback binds (`0.0.0.0`, LAN, Tailscale) additionally need an explicitly configured token of at least 32 characters and either TLS (`--tls-cert cert.pem --tls-key key.pem`) or an explicit `--insecure-plain-http` (only for networks that already encrypt, such as a Tailscale/WireGuard address).
 ```json
 {
   "mcpServers": {
@@ -269,7 +269,7 @@ PHYSPROOF_EARLY_DIR=../PhysProof-early node scripts/build-visualizers.mjs
 ## Security Model
 
 - **100% Static Production Site:** `https://physproof.thisness.us` runs zero server-side code, zero cookies, and zero runtime databases, with `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin` enforced via `public/_headers`.
-- **Loopback-Only, Authenticated Local MCP Server:** `mcp/physproof_site_mcp.py --http` binds strictly to `127.0.0.1:18436` by default, refuses non-loopback binds unless `PHYSPROOF_SITE_MCP_TOKEN` (or `--token`) is configured, and always requires `Authorization: Bearer <token>` (generated into `~/.config/physproof-site/http-token` when none is configured).
+- **Loopback-Only, Authenticated Local MCP Server:** `mcp/physproof_site_mcp.py --http` binds strictly to `127.0.0.1:18436` by default, refuses non-loopback binds unless a 32+ character `PHYSPROOF_SITE_MCP_TOKEN` (or `--token-file`) is configured and TLS or `--insecure-plain-http` is chosen, and always requires `Authorization: Bearer <token>` (generated into `~/.config/physproof-site/http-token` when none is configured).
 - **Browser CSRF / DNS-Rebinding Defense:** All HTTP MCP, REST, and SSE endpoints validate the `Host` header (`421 invalid_host`), reject any request carrying a browser `Origin:` header or a cross-site `Sec-Fetch-Site` (`403`), require `Content-Type: application/json` on `POST`, and return `Cache-Control: no-store`.
 - **Strict Content Sandbox & Constant-Time Auth:** Write tools validate slugs against `^[a-z0-9][a-z0-9-]{0,80}$` and verify resolved paths stay inside `src/content/papers/` or `src/content/journal/`. Token verification uses `hmac.compare_digest`, and secrets are automatically redacted from JSON payloads.
 
