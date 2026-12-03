@@ -46,7 +46,8 @@ describe('ExplorerApp deep links', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        if (url === '/data/modules-index.json') return jsonResponse({ total: 1, areas: { Analysis: 1 }, modules: [moduleEntry] });
+        if (url === '/data/modules-index.json')
+          return jsonResponse({ total: 1, areas: { Analysis: 1 }, modules: [moduleEntry] });
         if (url === '/data/lean-chunks/chunk-07.json') return jsonResponse({ [FILE]: source });
         return new Response('not found', { status: 404 });
       }),

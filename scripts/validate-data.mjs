@@ -19,7 +19,9 @@ const DATA = path.join(ROOT, 'public', 'data');
 
 const count = z.number().int().nonnegative();
 const verdict = z.enum(['pure', 'axiom_backed', 'open_sorry', 'permanent']);
-const declRef = z.object({ name: z.string().min(1), file: z.string().min(1), line: z.number().int().positive() }).passthrough();
+const declRef = z
+  .object({ name: z.string().min(1), file: z.string().min(1), line: z.number().int().positive() })
+  .passthrough();
 
 export const schemas = {
   'ledger.json': z
@@ -58,7 +60,9 @@ export const schemas = {
         .passthrough(),
       phases: z.record(z.object({ open: count, done: count }).passthrough()),
       subareas: z.record(count),
-      landmarks: z.array(z.object({ id: z.string().min(1), label: z.string().min(1), declaration: declRef }).passthrough()).min(1),
+      landmarks: z
+        .array(z.object({ id: z.string().min(1), label: z.string().min(1), declaration: declRef }).passthrough())
+        .min(1),
       dead_ends: z.array(z.object({ id: z.string().min(1), label: z.string().min(1) }).passthrough()),
     })
     .passthrough(),
@@ -88,7 +92,9 @@ export const schemas = {
   'timeline-1062.json': z
     .object({
       maxSession: count,
-      eras: z.array(z.object({ lo: count, hi: count, slug: z.string().min(1), title: z.string().min(1) }).passthrough()).min(1),
+      eras: z
+        .array(z.object({ lo: count, hi: count, slug: z.string().min(1), title: z.string().min(1) }).passthrough())
+        .min(1),
       curve: z.array(z.object({ n: count, done: count, open: count, nodes: count }).passthrough()).min(2),
       sessions: z.array(z.object({ n: count, d: z.string(), t: z.string(), era: z.string() }).passthrough()).min(1),
     })
@@ -121,46 +127,88 @@ export function invariantProblems({ ledger, modulesIndex, shards, timeline, arch
 
   // Module counts agree across the ledger, the index and the shard map.
   const shardPaths = Object.keys(shards);
-  expect(modulesIndex.total === modulesIndex.modules.length, `modules-index.json total ${modulesIndex.total} != ${modulesIndex.modules.length} modules`);
-  expect(h.modules === modulesIndex.total, `ledger headline.modules ${h.modules} != modules-index.json total ${modulesIndex.total}`);
-  expect(shardPaths.length === modulesIndex.total, `lean-path-shards.json maps ${shardPaths.length} files, modules-index.json has ${modulesIndex.total}`);
+  expect(
+    modulesIndex.total === modulesIndex.modules.length,
+    `modules-index.json total ${modulesIndex.total} != ${modulesIndex.modules.length} modules`,
+  );
+  expect(
+    h.modules === modulesIndex.total,
+    `ledger headline.modules ${h.modules} != modules-index.json total ${modulesIndex.total}`,
+  );
+  expect(
+    shardPaths.length === modulesIndex.total,
+    `lean-path-shards.json maps ${shardPaths.length} files, modules-index.json has ${modulesIndex.total}`,
+  );
   const areaSum = Object.values(modulesIndex.areas).reduce((a, b) => a + b, 0);
   expect(areaSum === modulesIndex.total, `modules-index.json areas sum to ${areaSum}, total is ${modulesIndex.total}`);
   const unsharded = modulesIndex.modules.filter((m) => shards[m.f] !== m.s).map((m) => m.f);
-  expect(unsharded.length === 0, `${unsharded.length} module(s) whose shard disagrees with lean-path-shards.json, e.g. ${unsharded.slice(0, 3).join(', ')}`);
+  expect(
+    unsharded.length === 0,
+    `${unsharded.length} module(s) whose shard disagrees with lean-path-shards.json, e.g. ${unsharded.slice(0, 3).join(', ')}`,
+  );
   const missingChunks = [...new Set(Object.values(shards))].filter((id) => !chunkIds.has(id));
   expect(missingChunks.length === 0, `lean-chunks/chunk-{${missingChunks.join(',')}}.json missing`);
 
   // Ledger arithmetic.
-  expect(e.done_total === e.genuine + e.axiom_discharged + e.specified, `epistemic done_total ${e.done_total} != genuine ${e.genuine} + axiom_discharged ${e.axiom_discharged} + specified ${e.specified}`);
+  expect(
+    e.done_total === e.genuine + e.axiom_discharged + e.specified,
+    `epistemic done_total ${e.done_total} != genuine ${e.genuine} + axiom_discharged ${e.axiom_discharged} + specified ${e.specified}`,
+  );
   expect(
     x.pass_count + x.fail_count + x.unscored_count === x.total_experiments,
     `empirical pass ${x.pass_count} + fail ${x.fail_count} + unscored ${x.unscored_count} != total ${x.total_experiments}`,
   );
-  expect(h.declarations_pure + h.declarations_impure === h.declarations_scanned, `headline declarations_pure + declarations_impure != declarations_scanned (${h.declarations_scanned})`);
+  expect(
+    h.declarations_pure + h.declarations_impure === h.declarations_scanned,
+    `headline declarations_pure + declarations_impure != declarations_scanned (${h.declarations_scanned})`,
+  );
 
   // Session axis.
-  expect(h.sessions === timeline.maxSession, `ledger headline.sessions ${h.sessions} != timeline maxSession ${timeline.maxSession}`);
-  expect(ledger.corpus.final_session === timeline.maxSession, `ledger corpus.final_session ${ledger.corpus.final_session} != timeline maxSession ${timeline.maxSession}`);
+  expect(
+    h.sessions === timeline.maxSession,
+    `ledger headline.sessions ${h.sessions} != timeline maxSession ${timeline.maxSession}`,
+  );
+  expect(
+    ledger.corpus.final_session === timeline.maxSession,
+    `ledger corpus.final_session ${ledger.corpus.final_session} != timeline maxSession ${timeline.maxSession}`,
+  );
   const curveNs = timeline.curve.map((c) => c.n);
-  expect(curveNs.every((n, i) => i === 0 || curveNs[i - 1] <= n), 'timeline curve is not in session order');
-  expect(curveNs.every((n) => n >= 1 && n <= timeline.maxSession), 'timeline curve has a session outside 1..maxSession');
+  expect(
+    curveNs.every((n, i) => i === 0 || curveNs[i - 1] <= n),
+    'timeline curve is not in session order',
+  );
+  expect(
+    curveNs.every((n) => n >= 1 && n <= timeline.maxSession),
+    'timeline curve has a session outside 1..maxSession',
+  );
   const sessionNs = timeline.sessions.map((s) => s.n);
   expect(new Set(sessionNs).size === sessionNs.length, 'timeline sessions repeat a session number');
-  expect(sessionNs.every((n) => n >= 1 && n <= timeline.maxSession), 'timeline has a session log outside 1..maxSession');
+  expect(
+    sessionNs.every((n) => n >= 1 && n <= timeline.maxSession),
+    'timeline has a session log outside 1..maxSession',
+  );
   const eraSlugs = new Set(timeline.eras.map((er) => er.slug));
   const strayEra = timeline.sessions.find((s) => !eraSlugs.has(s.era));
   expect(!strayEra, `timeline session ${strayEra?.n} names unknown era ${JSON.stringify(strayEra?.era)}`);
 
   // Legacy paper archive.
-  expect(archive.total === archive.papers.length, `papers-archive.json total ${archive.total} != ${archive.papers.length} papers`);
-  expect(h.papers_legacy === archive.total, `ledger headline.papers_legacy ${h.papers_legacy} != papers-archive.json total ${archive.total}`);
+  expect(
+    archive.total === archive.papers.length,
+    `papers-archive.json total ${archive.total} != ${archive.papers.length} papers`,
+  );
+  expect(
+    h.papers_legacy === archive.total,
+    `ledger headline.papers_legacy ${h.papers_legacy} != papers-archive.json total ${archive.total}`,
+  );
   const slugs = archive.papers.map((p) => p.slug);
   expect(new Set(slugs).size === slugs.length, 'papers-archive.json repeats a slug');
 
   // Landmark declarations point into the static Lean snapshot.
   const strayLandmark = ledger.landmarks.find((l) => !(l.declaration.file in shards));
-  expect(!strayLandmark, `ledger landmark ${strayLandmark?.id} names ${strayLandmark?.declaration.file}, which is not in lean-path-shards.json`);
+  expect(
+    !strayLandmark,
+    `ledger landmark ${strayLandmark?.id} names ${strayLandmark?.declaration.file}, which is not in lean-path-shards.json`,
+  );
   return problems;
 }
 

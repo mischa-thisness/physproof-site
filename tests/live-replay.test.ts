@@ -10,7 +10,12 @@ const pt = (n: number, done: number, open: number, nodes: number, commit: string
   commit,
 });
 
-const curve = [pt(4, 0, 300, 0, 'aaaa'), pt(10, 60, 240, 30, 'bbbb'), pt(10, 70, 230, 35, 'cccc'), pt(20, 170, 130, 85, 'dddd')];
+const curve = [
+  pt(4, 0, 300, 0, 'aaaa'),
+  pt(10, 60, 240, 30, 'bbbb'),
+  pt(10, 70, 230, 35, 'cccc'),
+  pt(20, 170, 130, 85, 'dddd'),
+];
 
 describe('interpolateMetrics', () => {
   it('is empty without samples', () => {

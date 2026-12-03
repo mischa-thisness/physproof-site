@@ -3,7 +3,10 @@ import { defaultSourceWindow, parseLineParam, resolveModuleParam, sourceLines } 
 
 const mods = [
   { f: 'PhysProof/Targets/YangMillsMassGap.lean', m: 'PhysProof.Targets.YangMillsMassGap' },
-  { f: 'PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean', m: 'PhysProof.Analysis.UnboundedOperator.StonesTheorem' },
+  {
+    f: 'PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean',
+    m: 'PhysProof.Analysis.UnboundedOperator.StonesTheorem',
+  },
   { f: 'PhysProof/Physics/Gauge/Basic.lean', m: 'PhysProof.Physics.Gauge.Basic' },
   { f: 'PhysProof/Algebra/Basic.lean', m: 'PhysProof.Algebra.Basic' },
 ];

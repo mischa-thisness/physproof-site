@@ -4,7 +4,14 @@ import { invariantProblems, validateDataDir } from '../scripts/validate-data.mjs
 const base = () => ({
   ledger: {
     corpus: { final_session: 3 },
-    headline: { modules: 2, declarations_scanned: 10, declarations_pure: 9, declarations_impure: 1, sessions: 3, papers_legacy: 1 },
+    headline: {
+      modules: 2,
+      declarations_scanned: 10,
+      declarations_pure: 9,
+      declarations_impure: 1,
+      sessions: 3,
+      papers_legacy: 1,
+    },
     epistemic: { done_total: 6, genuine: 3, axiom_discharged: 2, specified: 1 },
     empirical: { total_experiments: 376, pass_count: 368, fail_count: 7, unscored_count: 1 },
     landmarks: [{ id: 'l', label: 'L', declaration: { name: 'X.y', file: 'PhysProof/A.lean', line: 1 } }],
@@ -22,7 +29,10 @@ const base = () => ({
     maxSession: 3,
     eras: [{ slug: 'era-1' }],
     curve: [{ n: 1 }, { n: 3 }],
-    sessions: [{ n: 1, era: 'era-1' }, { n: 2, era: 'era-1' }],
+    sessions: [
+      { n: 1, era: 'era-1' },
+      { n: 2, era: 'era-1' },
+    ],
   },
   archive: { total: 1, papers: [{ slug: 'p' }] },
   chunkIds: new Set(['00', '01']),

@@ -4,7 +4,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import CommandSearch from '../src/components/CommandSearch';
 
 const entries = [
-  { kind: 'paper' as const, title: 'Yang-Mills Frontier', subtitle: 'Paper 02', href: '/papers/yang-mills-frontier', badge: 'PAPER' },
+  {
+    kind: 'paper' as const,
+    title: 'Yang-Mills Frontier',
+    subtitle: 'Paper 02',
+    href: '/papers/yang-mills-frontier',
+    badge: 'PAPER',
+  },
 ];
 
 describe('CommandSearch module index loading', () => {
@@ -44,13 +50,23 @@ describe('CommandSearch module index loading', () => {
   });
 
   it('loads the index once and lists modules on success', async () => {
-    fetchMock.mockImplementation(async () =>
-      new Response(
-        JSON.stringify({
-          modules: [{ m: 'PhysProof.Targets.YangMillsMassGap', f: 'PhysProof/Targets/YangMillsMassGap.lean', a: 'Targets', l: 'Mass Gap', decls: 3, v: 'pure' }],
-        }),
-        { status: 200 },
-      ),
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            modules: [
+              {
+                m: 'PhysProof.Targets.YangMillsMassGap',
+                f: 'PhysProof/Targets/YangMillsMassGap.lean',
+                a: 'Targets',
+                l: 'Mass Gap',
+                decls: 3,
+                v: 'pure',
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
     );
     render(<CommandSearch entries={entries} moduleCount={1} />);
     fireEvent.click(screen.getByRole('button', { name: 'Open global monograph search' }));
