@@ -13,7 +13,13 @@ const EARLY_DASH = path.join(EARLY_ROOT, 'dashboard');
 const SITE_PUBLIC = path.join(SITE_ROOT, 'public');
 const OUT_DIR = path.join(SITE_PUBLIC, 'vendor');
 
-if (!existsSync(EARLY_DASH)) {
+// --purify-only / --check-purify handle the self-hosted DOMPurify alone and need no PhysProof-early
+// checkout, so a dependency-update PR that bumps the `dompurify` devDependency can be refreshed
+// (--purify-only) and is caught in CI until it is (--check-purify).
+const PURIFY_ONLY = process.argv.includes('--purify-only');
+const PURIFY_CHECK = process.argv.includes('--check-purify');
+
+if (!PURIFY_ONLY && !PURIFY_CHECK && !existsSync(EARLY_DASH)) {
   console.error(
     `ERROR: PhysProof-early dashboard sources not found at ${EARLY_DASH}.\n` +
       'Set PHYSPROOF_EARLY_DIR=/path/to/PhysProof-early to re-bundle 2D Atlas and 3D Argon.'
@@ -60,12 +66,46 @@ mkdirSync(path.join(SITE_PUBLIC, 'argon'), { recursive: true });
 // comment is dropped because the .map file is not shipped.
 const require = createRequire(import.meta.url);
 const PURIFY_SRC = require.resolve('dompurify/dist/purify.min.js');
-const PURIFY_VERSION = JSON.parse(readFileSync(require.resolve('dompurify/package.json'), 'utf8')).version;
+// dompurify's "exports" map does not expose ./package.json, so read it next to dist/.
+const PURIFY_VERSION = JSON.parse(readFileSync(path.join(path.dirname(PURIFY_SRC), '..', 'package.json'), 'utf8')).version;
+const PURIFY_OUT = path.join(OUT_DIR, 'purify.min.js');
+const PROVENANCE_PATH = path.join(OUT_DIR, 'PROVENANCE.json');
 recordInput(PURIFY_SRC);
 const purifyJs = readFileSync(PURIFY_SRC, 'utf8')
   .replace(/\r\n/g, '\n')
   .replace(/\n?\/\/# sourceMappingURL=\S+\s*$/, '\n');
-writeFileSync(path.join(OUT_DIR, 'purify.min.js'), purifyJs);
+
+if (PURIFY_CHECK || PURIFY_ONLY) {
+  const provenance = JSON.parse(readFileSync(PROVENANCE_PATH, 'utf8'));
+  const want = sha256(purifyJs);
+  if (PURIFY_CHECK) {
+    const problems = [];
+    if (!existsSync(PURIFY_OUT) || sha256(readFileSync(PURIFY_OUT)) !== want)
+      problems.push(`public/vendor/purify.min.js is not DOMPurify ${PURIFY_VERSION} from node_modules`);
+    if (provenance.dompurify !== PURIFY_VERSION)
+      problems.push(`PROVENANCE.json records DOMPurify ${provenance.dompurify}, but ${PURIFY_VERSION} is installed`);
+    if (provenance.outputs?.['vendor/purify.min.js'] !== want)
+      problems.push('PROVENANCE.json outputs["vendor/purify.min.js"] does not match the installed DOMPurify');
+    if (problems.length) {
+      for (const p of problems) console.error(`ERROR: ${p}`);
+      console.error('Run `node scripts/build-visualizers.mjs --purify-only` and commit public/vendor/.');
+      process.exit(1);
+    }
+    console.log(`Self-hosted DOMPurify matches the locked version (${PURIFY_VERSION}).`);
+    process.exit(0);
+  }
+  // --purify-only: refresh the copy and its provenance entries; the Atlas/Argon records stay as they are.
+  writeFileSync(PURIFY_OUT, purifyJs);
+  provenance.dompurify = PURIFY_VERSION;
+  provenance.outputs = { ...provenance.outputs, 'vendor/purify.min.js': want };
+  const purifyInput = displayPath(PURIFY_SRC);
+  if (provenance.inputs && purifyInput in provenance.inputs) provenance.inputs[purifyInput] = provenanceInputs[purifyInput];
+  writeFileSync(PROVENANCE_PATH, JSON.stringify(provenance, null, 2) + '\n');
+  console.log(`Copied DOMPurify ${PURIFY_VERSION} to public/vendor/purify.min.js and updated PROVENANCE.json`);
+  process.exit(0);
+}
+
+writeFileSync(PURIFY_OUT, purifyJs);
 console.log(`Copied DOMPurify ${PURIFY_VERSION} to public/vendor/purify.min.js (${purifyJs.length.toLocaleString()} bytes)`);
 
 // 1. Bundle 2D Proof Atlas client directly from read-only PhysProof-early source
@@ -245,7 +285,7 @@ const provenance = {
   dompurify: PURIFY_VERSION,
   inputs: sortedInputs,
 };
-writeFileSync(path.join(OUT_DIR, 'PROVENANCE.json'), JSON.stringify(provenance, null, 2) + '\n');
+writeFileSync(PROVENANCE_PATH, JSON.stringify(provenance, null, 2) + '\n');
 console.log(
   `Wrote public/vendor/PROVENANCE.json (${Object.keys(sortedInputs).length} inputs, source commit ${provenance.source.commit || 'unknown'})`
 );
