@@ -198,6 +198,7 @@ physproof-site/
 ├── scripts/
 │   ├── extract-early.py            # Optional read-only extractor (PhysProof-early -> public/)
 │   ├── privacy-scan.py             # Zero-PII, hardcoded-path & secret scan (CI; `npm run check:privacy`)
+│   ├── check-csp.mjs               # Keeps the CSP script-src hashes in public/_headers in step with dist/ (CI; `npm run check:csp`)
 │   └── build-visualizers.mjs       # Optional esbuild bundler for 2D Atlas & 3D Argon
 ├── .github/dependabot.yml          # Weekly grouped npm & GitHub Actions update PRs
 ├── .github/workflows/
