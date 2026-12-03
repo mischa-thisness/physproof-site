@@ -199,6 +199,15 @@ atlasHtml = mustReplace(
   'atlas: drop JetBrains Mono 600/700',
   { optional: true }
 );
+// The Crimson Pro italic file is a static weight-400 instance (no fvar), so a 200-900 range
+// stops browsers synthesising bold italic. Optional: upstream may fix or rename the face.
+atlasHtml = mustReplace(
+  atlasHtml,
+  /font-style:italic; font-weight:200 900;(?=[^}]*crimson-pro-v28-latin-var-italic\.woff2)/,
+  'font-style:italic; font-weight:400;',
+  'atlas: Crimson Pro italic is a static 400 face',
+  { optional: true }
+);
 atlasHtml = mustReplace(atlasHtml, /<nav class="pp-scale-switcher a-desktop-only"[\s\S]*?<\/nav>/, V2_ATLAS_NAV, 'atlas: v2 nav');
 atlasHtml = mustReplace(
   atlasHtml,
