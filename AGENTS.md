@@ -15,6 +15,7 @@ Read `README.md`, `llms.txt`, and `mcp/README.md` for architecture, routes, data
   - `public/data/modules-index.json`, `public/data/lean-path-shards.json`, and 32 CDN shards `public/data/lean-chunks/chunk-00.json`..`chunk-31.json` (served transparently to `/atlas` and `/argon` via `public/vendor/static-api-shim.js`).
   - `public/data/timeline-1062.json` — 987 substantive session logs + 1,062-session growth curve & milestones powering `/live` and `/journal`.
   - `public/data/papers-archive.json` — 30 legacy manuscript manifests powering `/papers/archive`.
+  - `public/data/provenance.json` — corpus commit, extractor version and input SHA-256s written by `scripts/extract-early.py` (`--check` regenerates and diffs without writing).
 - **AI-Native MCP Control (`mcp/physproof_site_mcp.py`, `skills/physproof-site/SKILL.md`):**
   - Zero-dependency Python 3.9+ stdlib server supporting Stdio MCP, Streamable HTTP MCP (`--http --port 18436` -> `/mcp`), REST API v1 (`/api/v1/*`), OpenAPI 3.1 (`/openapi.json`), Agent Manifest (`/.well-known/agent.json`), and Live SSE (`/api/v1/events`).
   - 10 intent-shaped read & write tools (`site_status`, `site_ledger`, `site_search_corpus`, `site_read_lean_module`, `site_list_content`, `site_read_content`, `site_write_paper`, `site_write_journal_chapter`, `site_validate_content`, `site_build`), 4 resources, 3 prompts.

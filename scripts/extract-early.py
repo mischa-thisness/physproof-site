@@ -11,14 +11,25 @@ rather than copied, and every JSON file is checked with scripts/privacy-scan.py'
 before it is written; the run stops instead of publishing an e-mail, home path, private
 IP or credential.
 
+Every number in the ledger is read from an input; a missing key stops the run instead of
+falling back to a remembered value. Output is generated into .extract-staging/, validated, and
+only then moved onto public/, with public/data/provenance.json recording the corpus commit,
+the extractor version and the SHA-256 of every input.
+
     python scripts/extract-early.py                   # full extraction (needs PhysProof-early)
+    python scripts/extract-early.py --check           # regenerate and diff against public/, write nothing
     python scripts/extract-early.py --reproject-api   # re-apply the allowlist to the committed
                                                       # public/api/state and public/api/events
+    python scripts/extract-early.py --self-test       # unit checks, no corpus needed
 
 Environment variables (all optional; portable relative defaults are used if unset):
   PHYSPROOF_SITE_DIR      Path to this physproof-site checkout (default: repo root)
   PHYSPROOF_EARLY_DIR     Path to local PhysProof-early archive (default: ../PhysProof-early)
-  PHYSPROOF_KV_BACKUP_DIR Optional directory containing current-state.json backup
+  PHYSPROOF_KV_BACKUP_DIR Optional directory containing current-state.json backup (without it the
+                          committed public/api/state snapshot is kept)
+  PHYSPROOF_ATLAS_DIR     Output directory of PhysProof-early's scripts/build-proof-atlas.py
+                          (default: public/data/atlas; without inputs the committed Atlas is kept)
+  PHYSPROOF_SNAPSHOT_DATE Snapshot date (YYYY-MM-DD); default: commit date of the corpus HEAD
 """
 
 import bisect
@@ -32,6 +43,7 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 
 SITE = pathlib.Path(
@@ -43,20 +55,72 @@ EARLY = pathlib.Path(
 _kv_env = os.environ.get("PHYSPROOF_KV_BACKUP_DIR", "").strip()
 KV_BACKUP = pathlib.Path(_kv_env).resolve() if _kv_env else None
 
-DATA_DIR = SITE / "public" / "data"
-CHUNKS_DIR = DATA_DIR / "lean-chunks"
-API_DIR = SITE / "public" / "api"
-ATLAS_SRC = DATA_DIR / "atlas"
-
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-CHUNKS_DIR.mkdir(parents=True, exist_ok=True)
-(API_DIR / "atlas" / "manifest").mkdir(parents=True, exist_ok=True)
-(API_DIR / "atlas" / "bin").mkdir(parents=True, exist_ok=True)
-(SITE / "public" / "fonts").mkdir(parents=True, exist_ok=True)
+PUBLIC = SITE / "public"
+DATA_DIR = PUBLIC / "data"
+API_DIR = PUBLIC / "api"
+# Atlas v2 inputs: the output directory of PhysProof-early's scripts/build-proof-atlas.py
+# (manifest.json, atlas-<hash>.bin.gz, detail-<hash>-d<k>.json). PHYSPROOF_ATLAS_DIR points at
+# it directly; the legacy default is a copy dropped into public/data/atlas, which is deleted
+# once it has been published (an external directory is never deleted).
+LEGACY_ATLAS_SRC = DATA_DIR / "atlas"
+_atlas_env = os.environ.get("PHYSPROOF_ATLAS_DIR", "").strip()
+ATLAS_SRC = pathlib.Path(_atlas_env).resolve() if _atlas_env else LEGACY_ATLAS_SRC
+STAGE = SITE / ".extract-staging"
+EXTRACTOR_VERSION = "3"
 
 
 def load_json(path):
-    return json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+class MissingInput(SystemExit):
+    pass
+
+
+def require(obj, path, source):
+    """obj[a][b]... for path 'a.b'; stop the run if any key is missing or null.
+
+    The extractor never substitutes a remembered value for a missing input: a renamed key or a
+    partial upstream file must fail loudly rather than republish yesterday's numbers.
+    """
+    cur = obj
+    for key in path.split("."):
+        if not isinstance(cur, dict) or cur.get(key) is None:
+            raise MissingInput(f"ERROR: required key '{path}' is missing from {source}; refusing to guess it.")
+        cur = cur[key]
+    return cur
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def sha256_tree(root, pattern):
+    """One digest over every file matching pattern under root (relative path + content)."""
+    h = hashlib.sha256()
+    for p in sorted(root.rglob(pattern)):
+        if p.is_file():
+            h.update(p.relative_to(root).as_posix().encode("utf-8") + b"\0" + sha256_file(p).encode() + b"\n")
+    return h.hexdigest()
+
+
+def git_out(repo, *args):
+    """Output of a read-only git command in repo, or None if repo is not a git checkout."""
+    try:
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                              check=True, timeout=60).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def git_last_commit(repo, paths=()):
+    """(commit, ISO commit date) of the newest commit touching paths (all of HEAD if none)."""
+    out = (git_out(repo, "log", "-1", "--format=%H %cI", "--", *paths) or "").split()
+    return (out[0], out[1]) if len(out) == 2 else (None, None)
 
 
 def _load_privacy_scan():
@@ -298,7 +362,93 @@ def reproject_committed_api():
     print(f"Re-projected public/api/state and public/api/events ({len(events['events'])} events).")
 
 
-def main():
+def find_atlas_inputs(src):
+    """Return (manifest, gz_path, {shard: detail_path}) if src holds a complete Atlas v2 build.
+
+    Completeness is checked before anything is written: the PATL bin and every detail shard the
+    manifest lists must be present, or the run stops (a manifest pointing at a missing bin would
+    404 on /atlas). Returns None when src has no manifest at all.
+    """
+    manifest_src = src / "manifest.json"
+    if not manifest_src.exists():
+        return None
+    manifest = load_json(manifest_src)
+    h = require(manifest, "hash", manifest_src.name)
+    require(manifest, "counts.nodes", manifest_src.name)
+    require(manifest, "counts.edges", manifest_src.name)
+    # build-proof-atlas.py writes atlas-<h>.bin.gz; older hand-made copies used bin-<h>.gz.
+    gz_path = next((p for p in (src / f"atlas-{h}.bin.gz", src / f"bin-{h}.gz") if p.exists()), None)
+    shards = {}
+    missing = [] if gz_path else [f"atlas-{h}.bin.gz"]
+    for entry in require(manifest, "detail", manifest_src.name):
+        shard = entry.get("shard")
+        dpath = src / f"detail-{h}-{shard}.json"
+        if not shard or not dpath.exists():
+            missing.append(dpath.name)
+        else:
+            shards[shard] = dpath
+    if missing:
+        sys.exit(f"ERROR: incomplete Atlas build in {src.name}/ for hash {h}: missing {', '.join(missing)}. Nothing was written.")
+    return manifest, gz_path, shards
+
+
+def committed_atlas_complete(manifest):
+    """True if the committed public/api/atlas holds the bin and every detail shard of manifest."""
+    h = manifest.get("hash")
+    if not h or not (API_DIR / "atlas" / "bin" / h).is_file():
+        return False
+    return all((API_DIR / "atlas" / "detail" / h / str(e.get("shard"))).is_file() for e in manifest.get("detail") or [])
+
+
+def validate_outputs(pub, final_session):
+    """Structural checks on the staged tree before anything replaces the committed files."""
+    data = pub / "data"
+    problems = []
+    ledger = load_json(data / "ledger.json")
+    for section in ("headline", "epistemic", "empirical"):
+        for k, v in (ledger.get(section) or {}).items():
+            if v is None or (isinstance(v, str) and not v):
+                problems.append(f"ledger.json {section}.{k} is empty")
+    if not ledger.get("landmarks"):
+        problems.append("ledger.json has no landmarks")
+    tl = load_json(data / "timeline-1062.json")
+    if tl.get("maxSession") != final_session or not tl.get("sessions") or not tl.get("curve"):
+        problems.append("timeline-1062.json is missing sessions, curve or maxSession")
+    elif [c["n"] for c in tl["curve"]] != sorted(c["n"] for c in tl["curve"]):
+        problems.append("timeline-1062.json curve is not in session order")
+    mi = load_json(data / "modules-index.json")
+    if not mi.get("modules") or mi.get("total") != len(mi["modules"]):
+        problems.append("modules-index.json total does not match its modules")
+    shards = load_json(data / "lean-path-shards.json")
+    for sid in sorted(set(shards.values())):
+        if not (data / "lean-chunks" / f"chunk-{sid}.json").is_file():
+            problems.append(f"lean-chunks/chunk-{sid}.json is missing")
+    pa = load_json(data / "papers-archive.json")
+    if not pa.get("papers") or pa.get("total") != len(pa["papers"]):
+        problems.append("papers-archive.json total does not match its papers")
+    if problems:
+        sys.exit("ERROR: staged output failed validation; nothing was published:\n  " + "\n  ".join(problems))
+
+
+def publish_stage(pub, check):
+    """Compare (check=True) or move (check=False) every staged file onto its public/ counterpart."""
+    changed = []
+    for p in sorted(x for x in pub.rglob("*") if x.is_file()):
+        rel = p.relative_to(pub)
+        dst = PUBLIC / rel
+        same = dst.is_file() and dst.read_bytes() == p.read_bytes()
+        if not same and rel.as_posix() == "data/provenance.json" and dst.is_file():
+            strip = lambda d: {k: v for k, v in d.items() if k != "generated_at"}
+            same = strip(load_json(dst)) == strip(load_json(p))
+        if not same:
+            changed.append(rel.as_posix())
+        if not check and not same:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(p, dst)
+    return changed
+
+
+def main(check=False):
     if not EARLY.exists():
         print(
             f"ERROR: PhysProof-early archive not found at {EARLY}.\n"
@@ -306,143 +456,220 @@ def main():
             file=sys.stderr,
         )
         sys.exit(1)
+    # Everything is generated into a staging tree, validated, and only then moved onto public/,
+    # so a failed or partial run leaves the committed data untouched.
+    shutil.rmtree(STAGE, ignore_errors=True)
+    pub = STAGE / "public"
+    try:
+        final_session, atlas_published = generate(pub)
+        validate_outputs(pub, final_session)
+        changed = publish_stage(pub, check)
+    finally:
+        shutil.rmtree(STAGE, ignore_errors=True)
+    if check:
+        if changed:
+            print(f"--check: {len(changed)} file(s) differ from the committed public/ tree:")
+            for rel in changed:
+                print(f"   {rel}")
+            sys.exit(1)
+        print("--check: regenerated output matches the committed public/ tree.")
+        return
+    if atlas_published and ATLAS_SRC == LEGACY_ATLAS_SRC:
+        # The bin and shards are now under public/api/atlas; drop the duplicate input copy.
+        shutil.rmtree(LEGACY_ATLAS_SRC)
+    print(f"Published {len(changed)} changed file(s) into public/.")
+    print("DONE!")
 
+
+def generate(pub):
+    """Build every published file under pub (a staging copy of public/). Returns (final session, atlas rebuilt?)."""
+    data = pub / "data"
+    api = pub / "api"
+    chunks_dir = data / "lean-chunks"
+    inputs = {}
+
+    def load_input(rel):
+        path = EARLY / rel
+        inputs[rel] = sha256_file(path)
+        return load_json(path)
+
+    PK, SORRY, AUD, IG, AX = ".proof-kind-summary.json", ".sorry-db", ".audit-db", ".module-import-graph.json", ".axiom-closure-census.json"
+    PROGRESS, BENCH = "data/progress-evidence.json", "data/experiment-benchmark.json"
     print(f"1. Loading authoritative JSON datasets from {EARLY.name} (read-only)...")
-    proof_kind = load_json(EARLY / ".proof-kind-summary.json")
-    sorry_db = load_json(EARLY / ".sorry-db")
-    audit_db = load_json(EARLY / ".audit-db")
-    growth = load_json(EARLY / ".growth-history.json")
-    import_graph = load_json(EARLY / ".module-import-graph.json")
-    axiom_census = load_json(EARLY / ".axiom-closure-census.json")
-    paper_manifests = load_json(EARLY / ".paper-manifests.json")
-    progress_ev = load_json(EARLY / "data" / "progress-evidence.json")
-    benchmark = load_json(EARLY / "data" / "experiment-benchmark.json")
-    continuity = load_json(EARLY / ".session-continuity.json")
+    proof_kind = load_input(".proof-kind-summary.json")
+    sorry_db = load_input(".sorry-db")
+    audit_db = load_input(".audit-db")
+    growth = load_input(".growth-history.json")
+    import_graph = load_input(".module-import-graph.json")
+    axiom_census = load_input(".axiom-closure-census.json")
+    paper_manifests = load_input(".paper-manifests.json")
+    progress_ev = load_input("data/progress-evidence.json")
+    benchmark = load_input("data/experiment-benchmark.json")
+    continuity = load_input(".session-continuity.json")
+
+    # The snapshot is the newest corpus commit that changed any input (later commits elsewhere
+    # in the corpus do not change the published data).
+    input_paths = [*inputs, "PhysProof", "JOURNAL", "Papers", "lean-toolchain", "dashboard/src/data/unified-validation.json"]
+    corpus_commit, corpus_date = git_last_commit(EARLY)
+    inputs_commit, inputs_date = git_last_commit(EARLY, input_paths)
+    inputs_dirty = bool(git_out(EARLY, "status", "--porcelain", "--", *input_paths))
+    snapshot_date = os.environ.get("PHYSPROOF_SNAPSHOT_DATE", "").strip() or (
+        datetime.datetime.fromisoformat(inputs_date).astimezone(datetime.timezone.utc).date().isoformat()
+        if inputs_date else "")
+    if not snapshot_date:
+        sys.exit("ERROR: PhysProof-early is not a git checkout; set PHYSPROOF_SNAPSHOT_DATE=YYYY-MM-DD.")
+    if inputs_dirty:
+        print("   WARNING: PhysProof-early has uncommitted changes to extractor inputs (recorded in provenance.json).")
+    toolchain = (EARLY / "lean-toolchain").read_text(encoding="utf-8").strip()
+    tm = re.search(r"v?(\d+\.\d+\.\d+[\w.-]*)$", toolchain)
+    if not tm:
+        sys.exit(f"ERROR: cannot read a Lean version from lean-toolchain ({toolchain!r}).")
+
+    session_files = {}
+    for sp in (EARLY / "JOURNAL").glob("session-*.md"):
+        m = re.match(r"session-(\d+)\.md$", sp.name)
+        if m:
+            session_files[int(m.group(1))] = sp
+    if not session_files:
+        sys.exit("ERROR: no JOURNAL/session-*.md logs found.")
+    final_session = max(session_files)
+    paper_dirs = sorted(d for d in (EARLY / "Papers").iterdir() if d.is_dir())
+    flagship_count = len(list((SITE / "src" / "content" / "papers").glob("*.mdx")))
 
     # ── Copy self-hosted fonts ──
     fonts_src = EARLY / "dashboard" / "src" / "fonts"
+    (pub / "fonts").mkdir(parents=True, exist_ok=True)
     for wf in fonts_src.glob("*.woff2"):
-        shutil.copy2(wf, SITE / "public" / "fonts" / wf.name)
+        shutil.copy2(wf, pub / "fonts" / wf.name)
 
     # ── 2. Wire Atlas v2 static CDN files under /api/atlas/* ──
     print("2. Preparing static /api/atlas/* CDN assets (zero KV)...")
-    manifest_src = ATLAS_SRC / "manifest.json"
-    manifest_dst = API_DIR / "atlas" / "manifest" / "v2"
-    atlas_counts = {}
-    if manifest_src.exists():
-        manifest = load_json(manifest_src)
+    atlas_in = find_atlas_inputs(ATLAS_SRC)
+    if atlas_in:
+        manifest, gz_path, detail_files = atlas_in
         h = manifest["hash"]
-        atlas_counts = manifest.get("counts", {})
-        save_json(manifest_dst, manifest, compact=True)
+        inputs[f"atlas/{gz_path.name}"] = sha256_file(gz_path)
+        save_json(api / "atlas" / "manifest" / "v2", manifest, compact=True)
         # Decompress .gz PATL binary so Cloudflare Pages serves raw PATL. Cloudflare only
         # compresses it over the wire because public/_headers labels /api/atlas/bin/* with a
         # compressible Content-Type (application/x-protobuf, not application/octet-stream).
-        gz_path = ATLAS_SRC / f"bin-{h}.gz"
-        if gz_path.exists():
-            raw_bin = gzip.decompress(gz_path.read_bytes())
-            (API_DIR / "atlas" / "bin" / h).write_bytes(raw_bin)
-            print(f"   Decompressed PATL bin: {len(raw_bin):,} bytes -> /api/atlas/bin/{h}")
-        det_dir = API_DIR / "atlas" / "detail" / h
-        det_dir.mkdir(parents=True, exist_ok=True)
-        for dfile in sorted(ATLAS_SRC.glob(f"detail-{h}-d*.json")):
-            shard = dfile.stem.split("-")[-1]  # d0..d12
-            copy_public_text(dfile, det_dir / shard)
-        # Clean up duplicate gz/json copies inside public/data/atlas so Pages deploys lean
-        shutil.rmtree(ATLAS_SRC, ignore_errors=True)
-    elif manifest_dst.exists():
-        manifest = load_json(manifest_dst)
-        atlas_counts = manifest.get("counts", {})
+        raw_bin = gzip.decompress(gz_path.read_bytes())
+        (api / "atlas" / "bin").mkdir(parents=True, exist_ok=True)
+        (api / "atlas" / "bin" / h).write_bytes(raw_bin)
+        print(f"   Decompressed PATL bin: {len(raw_bin):,} bytes -> /api/atlas/bin/{h}")
+        for shard, dfile in sorted(detail_files.items()):
+            copy_public_text(dfile, api / "atlas" / "detail" / h / shard)
+        atlas_source = f"build-proof-atlas output, hash {h}"
+    else:
+        committed = API_DIR / "atlas" / "manifest" / "v2"
+        if not committed.exists():
+            sys.exit(f"ERROR: no Atlas inputs in {ATLAS_SRC.name}/ and no committed /api/atlas/manifest/v2 to reuse.")
+        manifest = load_json(committed)
+        if not committed_atlas_complete(manifest):
+            sys.exit("ERROR: the committed /api/atlas/manifest/v2 names a bin or detail shard that is not committed.")
         print(f"   Reusing existing static /api/atlas/manifest/v2 (hash {manifest.get('hash')})")
+        atlas_source = f"committed public/api/atlas, hash {manifest.get('hash')}"
+    atlas_counts = manifest["counts"]
 
     # Static /api/unified-validation, /api/state, /api/intelligence, /api/events for Atlas & Argon
     uv_src = EARLY / "dashboard" / "src" / "data" / "unified-validation.json"
     if uv_src.exists():
-        copy_public_text(uv_src, API_DIR / "unified-validation")
+        inputs["dashboard/src/data/unified-validation.json"] = sha256_file(uv_src)
+        copy_public_text(uv_src, api / "unified-validation")
 
-    cur_state = (
-        load_json(KV_BACKUP / "current-state.json")
-        if KV_BACKUP is not None and (KV_BACKUP / "current-state.json").exists()
-        else {}
-    )
+    if KV_BACKUP is not None:
+        cur_state = load_json(KV_BACKUP / "current-state.json")
+        inputs["kv-backup/current-state.json"] = sha256_file(KV_BACKUP / "current-state.json")
+        state_source = "PHYSPROOF_KV_BACKUP_DIR/current-state.json"
+    else:
+        # Without a KV backup, keep the committed (already allowlisted) state snapshot instead
+        # of publishing an empty one.
+        cur_state = load_json(API_DIR / "state").get("state") or {}
+        state_source = "committed public/api/state"
     static_state, events_payload, recent_events = build_static_api(cur_state, (continuity.get("events") or [])[-200:])
-    save_json(API_DIR / "state", static_state, compact=True)
-    save_json(API_DIR / "events", events_payload, compact=True)
+    save_json(api / "state", static_state, compact=True)
+    save_json(api / "events", events_payload, compact=True)
     save_json(
-        API_DIR / "intelligence",
+        api / "intelligence",
         {
-            "proof_kind": {"counts": proof_kind.get("counts"), "headline_done": proof_kind.get("proof_form_headline_done")},
-            "experiment_benchmark": {"stats": benchmark.get("stats")},
-            "axioms": list((axiom_census.get("carriers") or {}).keys()),
-            "audit": audit_db.get("stats"),
+            "proof_kind": {"counts": require(proof_kind, "counts", PK),
+                           "headline_done": require(proof_kind, "proof_form_headline_done", PK)},
+            "experiment_benchmark": {"stats": require(benchmark, "stats", BENCH)},
+            "axioms": list(require(axiom_census, "carriers", AX).keys()),
+            "audit": require(audit_db, "stats", AUD),
         },
         compact=True,
     )
 
     # ── 3. Build public/data/ledger.json ──
+    # Every number comes from an input; a missing key stops the run (see require()).
     print("3. Building public/data/ledger.json...")
-    pk_counts = proof_kind.get("counts") or {}
-    sorry_stats = sorry_db.get("stats") or {}
-    audit_stats = audit_db.get("stats") or {}
-    bench_stats = benchmark.get("stats") or {}
-    ig_stats = import_graph.get("stats") or {}
+    pk_counts = require(proof_kind, "counts", PK)
+    sorry_stats = require(sorry_db, "stats", SORRY)
+    audit_stats = require(audit_db, "stats", AUD)
+    bench_stats = require(benchmark, "stats", BENCH)
+    ig_stats = require(import_graph, "stats", IG)
+    scanned = require(axiom_census, "scanned", AX)
+    pure = require(axiom_census, "pure", AX)
+    archive_count = len(paper_dirs)
 
     ledger = {
         "corpus": {
             "name": "PhysProof-early",
-            "status": "Archived Exhibition Corpus (Sessions 1–1,062)",
-            "lean_toolchain": "Lean 4.36.0-rc2 + Mathlib",
+            "status": f"Archived Exhibition Corpus (Sessions 1–{final_session:,})",
+            "lean_toolchain": f"Lean {tm.group(1)} + Mathlib",
             "public_lean_repo": "https://github.com/mischa-thisness/PhysProof",
-            "final_session": 1062,
-            "snapshot_date": "2026-11-19",
+            "final_session": final_session,
+            "snapshot_date": snapshot_date,
         },
         "headline": {
-            "modules": len(import_graph.get("modules") or []),
-            "import_edges": len(import_graph.get("edges") or []),
-            "declarations_scanned": axiom_census.get("scanned", 79627),
-            "declarations_pure": axiom_census.get("pure", 79004),
-            "declarations_impure": axiom_census.get("impure_count", 623),
-            "purity_pct": round(100.0 * axiom_census.get("pure", 79004) / max(1, axiom_census.get("scanned", 79627)), 2),
-            "sessions": 1062,
-            "papers_legacy": 30,
-            "papers_flagship": 8,
-            "atlas_nodes": atlas_counts.get("nodes", 42334),
-            "atlas_edges": atlas_counts.get("edges", 177746),
+            "modules": len(require(import_graph, "modules", IG)),
+            "import_edges": len(require(import_graph, "edges", IG)),
+            "declarations_scanned": scanned,
+            "declarations_pure": pure,
+            "declarations_impure": require(axiom_census, "impure_count", AX),
+            "purity_pct": round(100.0 * pure / max(1, scanned), 2),
+            "sessions": final_session,
+            "papers_legacy": archive_count,
+            "papers_flagship": flagship_count,
+            "atlas_nodes": require(atlas_counts, "nodes", "the Atlas manifest"),
+            "atlas_edges": require(atlas_counts, "edges", "the Atlas manifest"),
         },
         "epistemic": {
-            "done_total": proof_kind.get("proof_form_headline_done", 650),
-            "genuine": pk_counts.get("genuine", 570),
-            "axiom_discharged": pk_counts.get("axiom_discharged", 58),
-            "specified": pk_counts.get("specified", 22),
-            "open_sorrys": sorry_stats.get("open", 8),
-            "permanent_admissions": sorry_stats.get("permanent", 32),
-            "vacuous": pk_counts.get("vacuous", 3),
-            "inhabitation_only": pk_counts.get("inhabitation_only", 7),
-            "sorry_transitive": pk_counts.get("sorry_transitive", 7),
-            "axiom_carriers": len(axiom_census.get("carriers") or {}),
-            "files_audited": audit_stats.get("files_audited", 1301),
-            "files_clean": audit_stats.get("files_clean", 1287),
-            "integrity_avg": audit_stats.get("integrity_avg", 98),
+            "done_total": require(proof_kind, "proof_form_headline_done", PK),
+            "genuine": require(pk_counts, "genuine", PK + " counts"),
+            "axiom_discharged": require(pk_counts, "axiom_discharged", PK + " counts"),
+            "specified": require(pk_counts, "specified", PK + " counts"),
+            "open_sorrys": require(sorry_stats, "open", SORRY + " stats"),
+            "permanent_admissions": require(sorry_stats, "permanent", SORRY + " stats"),
+            "vacuous": require(pk_counts, "vacuous", PK + " counts"),
+            "inhabitation_only": require(pk_counts, "inhabitation_only", PK + " counts"),
+            "sorry_transitive": require(pk_counts, "sorry_transitive", PK + " counts"),
+            "axiom_carriers": len(require(axiom_census, "carriers", AX)),
+            "files_audited": require(audit_stats, "files_audited", AUD + " stats"),
+            "files_clean": require(audit_stats, "files_clean", AUD + " stats"),
+            "integrity_avg": require(audit_stats, "integrity_avg", AUD + " stats"),
         },
         "empirical": {
-            "total_experiments": bench_stats.get("total_experiments", 376),
-            "pass_count": bench_stats.get("pass_count", 368),
-            "fail_count": bench_stats.get("fail_count", 7),
-            "pass_rate_pct": round(100.0 * bench_stats.get("pass_rate", 0.9787), 1),
-            "unique_labs": bench_stats.get("unique_labs", 205),
-            "year_span": f"{bench_stats.get('year_min', 1929)}–{bench_stats.get('year_max', 2026)}",
-            "omnibus_predictions": (bench_stats.get("omnibus") or {}).get("registered_predictions", 258),
-            "omnibus_refutations": (bench_stats.get("omnibus") or {}).get("registered_refutations", 93),
+            "total_experiments": require(bench_stats, "total_experiments", BENCH + " stats"),
+            "pass_count": require(bench_stats, "pass_count", BENCH + " stats"),
+            "fail_count": require(bench_stats, "fail_count", BENCH + " stats"),
+            "pass_rate_pct": round(100.0 * require(bench_stats, "pass_rate", BENCH + " stats"), 1),
+            "unique_labs": require(bench_stats, "unique_labs", BENCH + " stats"),
+            "year_span": f"{require(bench_stats, 'year_min', BENCH)}–{require(bench_stats, 'year_max', BENCH)}",
+            "omnibus_predictions": require(bench_stats, "omnibus.registered_predictions", BENCH + " stats"),
+            "omnibus_refutations": require(bench_stats, "omnibus.registered_refutations", BENCH + " stats"),
         },
-        "phases": sorry_stats.get("phases") or {},
-        "subareas": ig_stats.get("subareas") or {},
-        "landmarks": progress_ev.get("landmarks") or [],
-        "dead_ends": progress_ev.get("dead_ends") or [],
-        "honest_note": proof_kind.get("headline_done_scope", ""),
+        "phases": require(sorry_stats, "phases", SORRY + " stats"),
+        "subareas": require(ig_stats, "subareas", IG + " stats"),
+        "landmarks": require(progress_ev, "landmarks", PROGRESS),
+        "dead_ends": require(progress_ev, "dead_ends", PROGRESS),
+        "honest_note": require(proof_kind, "headline_done_scope", PK),
     }
-    save_json(DATA_DIR / "ledger.json", ledger, compact=False)
+    save_json(data / "ledger.json", ledger, compact=False)
 
     # ── 4. Build public/data/modules-index.json + 32 sharded lean-chunks/*.json ──
-    print("4. Indexing all 1,367 Lean modules + sharding static Lean source chunks...")
+    print("4. Indexing all Lean modules + sharding static Lean source chunks...")
     audit_by_file = {}
     for n in (audit_db.get("nodes") or []):
         f = (n.get("file") or "").replace("\\", "/")
@@ -542,12 +769,12 @@ def main():
     # Write 32 shards + path->shard map
     path_shards = {}
     for sid, mapping in sorted(chunks.items()):
-        save_json(CHUNKS_DIR / f"chunk-{sid}.json", mapping, compact=True)
+        save_json(chunks_dir / f"chunk-{sid}.json", mapping, compact=True)
         for rel_path in mapping.keys():
             path_shards[rel_path] = sid
-    save_json(DATA_DIR / "lean-path-shards.json", path_shards, compact=True)
+    save_json(data / "lean-path-shards.json", path_shards, compact=True)
     save_json(
-        DATA_DIR / "modules-index.json",
+        data / "modules-index.json",
         {
             "total": len(modules),
             "areas": dict(domain_counts.most_common()),
@@ -558,8 +785,7 @@ def main():
     print(f"   Indexed {len(modules)} Lean modules across {len(chunks)} CDN shards.")
 
     # ── 5. Build public/data/timeline-1062.json (Static-JSON /live Playback Scrubber) ──
-    print("5. Building public/data/timeline-1062.json (1,062-session playback)...")
-    jdir = EARLY / "JOURNAL"
+    print(f"5. Building public/data/timeline-1062.json ({final_session:,}-session playback)...")
     sessions = []
     ERAS = [
         (1, 100, "era-1-genesis", "I · Genesis & First Hundred"),
@@ -570,7 +796,7 @@ def main():
         (501, 600, "era-6-walls", "VI · Learning to Wait at Walls"),
         (601, 700, "era-7-lucidity", "VII · Self-Audit & Lucidity"),
         (701, 800, "era-8-in-house", "VIII · Building In-House"),
-        (801, 1062, "era-9-synthesis", "IX · Multi-Agent Synthesis & Archival"),
+        (801, final_session, "era-9-synthesis", "IX · Multi-Agent Synthesis & Archival"),
     ]
 
     def era_for(n):
@@ -578,12 +804,6 @@ def main():
             if lo <= n <= hi:
                 return slug, title
         return "era-9-synthesis", "IX · Multi-Agent Synthesis & Archival"
-
-    session_files = {}
-    for sp in jdir.glob("session-*.md"):
-        m = re.match(r"session-(\d+)\.md$", sp.name)
-        if m:
-            session_files[int(m.group(1))] = sp
 
     # Parse session titles/dates/excerpts cleanly
     for num in sorted(session_files.keys()):
@@ -618,7 +838,8 @@ def main():
             "era": eslug,
         })
 
-    # Key curated milestones across 1..1062
+    # Key curated milestones; the final one quotes the ledger built above.
+    hl, ep = ledger["headline"], ledger["epistemic"]
     milestones = [
         {"n": 1, "label": "Session 1 · First Lean 4 Formalization", "tag": "genesis", "note": "Project opens on Wheeler's It from Bit and Yang-Mills foundations."},
         {"n": 100, "label": "Session 100 · Fun-100-Done", "tag": "milestone", "note": "First hundred proofs closed; foundational algebra and QFT scaffolding online."},
@@ -630,11 +851,13 @@ def main():
         {"n": 700, "label": "Session 700 · Lucid-700-Done", "tag": "audit", "note": "Čech set-cohomology H¹/H² non-triviality witnesses close axiom schemas."},
         {"n": 800, "label": "Session 800 · Building-800-Done", "tag": "milestone", "note": "In-house constructive machinery; kernel-refuted dyadic Borel dead end recorded."},
         {"n": 914, "label": "Session 914 · Stone Correspondence", "tag": "landmark", "note": "Unconditional Stone theorem & native Borel evolution replace supplied witnesses."},
-        {"n": 1062, "label": "Session 1,062 · Final Verified Snapshot", "tag": "archive", "note": "1,367 modules, 79,627 scanned declarations (99.22% pure), 650 done, 8 open sorrys, 32 permanent admissions."},
+        {"n": final_session, "label": f"Session {final_session:,} · Final Verified Snapshot", "tag": "archive",
+         "note": f"{hl['modules']:,} modules, {hl['declarations_scanned']:,} scanned declarations ({hl['purity_pct']}% pure), "
+                 f"{ep['done_total']} done, {ep['open_sorrys']} open sorrys, {ep['permanent_admissions']} permanent admissions."},
     ]
 
     # Growth curve: each sampled commit is placed on the session it was taken during (by date).
-    curve = place_curve(growth.get("samples") or [], sessions)
+    curve = place_curve(require(growth, "samples", ".growth-history.json"), sessions)
 
     # Sample key activity events for the live feed log
     feed_events = []
@@ -648,9 +871,9 @@ def main():
         })
 
     save_json(
-        DATA_DIR / "timeline-1062.json",
+        data / "timeline-1062.json",
         {
-            "maxSession": 1062,
+            "maxSession": final_session,
             "eras": [{"lo": lo, "hi": hi, "slug": sl, "title": ti} for lo, hi, sl, ti in ERAS],
             "milestones": milestones,
             "curve": curve,
@@ -661,8 +884,8 @@ def main():
     )
     print(f"   Timeline built: {len(sessions)} session logs, {len(curve)} growth points, {len(feed_events)} recent events.")
 
-    # ── 6. Build public/data/papers-archive.json (all 30 legacy Papers/) ──
-    print("6. Indexing all 30 legacy Papers/ into public/data/papers-archive.json...")
+    # ── 6. Build public/data/papers-archive.json (all legacy Papers/) ──
+    print(f"6. Indexing all {archive_count} legacy Papers/ into public/data/papers-archive.json...")
     FLAGSHIP_MAP = {
         "awareness": "participatory-proof",
         "yang-mills": "yang-mills-frontier",
@@ -674,10 +897,7 @@ def main():
         "in-verse-elephant": "it-from-bit",
     }
     archive_papers = []
-    pdir = EARLY / "Papers"
-    for d in sorted(pdir.iterdir()):
-        if not d.is_dir():
-            continue
+    for d in paper_dirs:
         slug = d.name
         pm = paper_manifests.get(slug) or {}
         # Try finding title & excerpt from markdown
@@ -718,9 +938,26 @@ def main():
             "formats": exts[:8],
         })
 
-    save_json(DATA_DIR / "papers-archive.json", {"total": len(archive_papers), "papers": archive_papers}, compact=False)
+    save_json(data / "papers-archive.json", {"total": len(archive_papers), "papers": archive_papers}, compact=False)
     print(f"   Indexed {len(archive_papers)} legacy papers.")
-    print("DONE!")
+
+    # ── 7. public/data/provenance.json: which corpus revision and inputs produced this tree ──
+    inputs["PhysProof/**/*.lean"] = sha256_tree(lean_root, "*.lean")
+    inputs["JOURNAL/session-*.md"] = sha256_tree(EARLY / "JOURNAL", "session-*.md")
+    inputs["Papers/**"] = sha256_tree(EARLY / "Papers", "*")
+    save_json(data / "provenance.json", {
+        "extractor": "scripts/extract-early.py",
+        "extractor_version": EXTRACTOR_VERSION,
+        "extractor_sha256": sha256_file(pathlib.Path(__file__).resolve()),
+        "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "corpus": {"name": "PhysProof-early", "head_commit": corpus_commit, "head_date": corpus_date,
+                   "inputs_commit": inputs_commit, "inputs_date": inputs_date, "inputs_dirty": inputs_dirty,
+                   "snapshot_date": snapshot_date, "lean_toolchain": toolchain},
+        "atlas_source": atlas_source,
+        "state_source": state_source,
+        "inputs": dict(sorted(inputs.items())),
+    }, compact=False)
+    return final_session, atlas_in is not None
 
 
 def self_test():
@@ -787,7 +1024,37 @@ def self_test():
                {"done": 5, "ts": day(16, 5), "commit": "e"}, {"done": 6, "session": 9, "ts": None, "commit": "f"}]
     placed = [(c["n"], c["done"]) for c in place_curve(samples, logs)]
     assert placed == [(1, 1), (3, 2), (3, 3), (8, 4), (8, 5), (9, 6)], placed
-    print("extract-early self-test PASSED (allowlist projection, leak guard, curve placement).")
+
+    # Missing inputs stop the run; nothing is substituted.
+    assert require({"a": {"b": 0}}, "a.b", "x") == 0
+    for bad in ({}, {"a": {}}, {"a": {"b": None}}, {"a": 3}):
+        try:
+            require(bad, "a.b", "x.json")
+        except MissingInput as e:
+            assert "a.b" in str(e) and "x.json" in str(e)
+        else:
+            raise AssertionError(f"require() accepted {bad}")
+
+    # An incomplete Atlas build is refused before anything is written.
+    with tempfile.TemporaryDirectory() as tmp:
+        src = pathlib.Path(tmp)
+        assert find_atlas_inputs(src) is None
+        man = {"hash": "abc", "counts": {"nodes": 1, "edges": 2},
+               "detail": [{"shard": "d0"}, {"shard": "d1"}]}
+        (src / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
+        (src / "atlas-abc.bin.gz").write_bytes(gzip.compress(b"PATL"))
+        (src / "detail-abc-d0.json").write_text("{}", encoding="utf-8")
+        try:
+            find_atlas_inputs(src)
+        except SystemExit as e:
+            assert "detail-abc-d1.json" in str(e)
+        else:
+            raise AssertionError("find_atlas_inputs accepted a build with a missing detail shard")
+        (src / "detail-abc-d1.json").write_text("{}", encoding="utf-8")
+        got, gz, shards = find_atlas_inputs(src)
+        assert got["hash"] == "abc" and gz.name == "atlas-abc.bin.gz" and sorted(shards) == ["d0", "d1"]
+    print("extract-early self-test PASSED (allowlist projection, leak guard, curve placement, "
+          "required inputs, atlas completeness).")
 
 
 if __name__ == "__main__":
@@ -796,4 +1063,4 @@ if __name__ == "__main__":
     elif "--reproject-api" in sys.argv[1:]:
         reproject_committed_api()
     else:
-        main()
+        main(check="--check" in sys.argv[1:])

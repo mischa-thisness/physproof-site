@@ -183,7 +183,7 @@ physproof-site/
 │   ├── pages/                      # Static Astro routes + sitemap.xml.ts
 │   └── styles/global.css           # Tailwind CSS v4 Swiss editorial typography & tokens
 ├── public/
-│   ├── data/                       # ledger.json, modules-index.json, timeline-1062.json, 32 lean-chunks/*.json
+│   ├── data/                       # ledger.json, modules-index.json, timeline-1062.json, provenance.json, 32 lean-chunks/*.json
 │   ├── api/                        # Pre-built static /api/atlas/*, state, events, intelligence, unified-validation
 │   ├── atlas/ & argon/             # Harmonized static HTML shells for 2D Atlas & 3D Argon
 │   ├── vendor/                     # Bundled atlas.js, argon.js, self-hosted DOMPurify (purify.min.js + purify-guard.js) & zero-KV static-api-shim.js
@@ -260,9 +260,25 @@ If you also hold a local checkout of the archived `PhysProof-early` corpus and w
 | `PHYSPROOF_SITE_MCP_ENABLED` | `true` | Master kill switch (`false` returns `503 mcp_disabled`) |
 | `PHYSPROOF_SITE_MCP_URL` | *(unset / direct local)* | Optional HTTP MCP URL to proxy to when running in stdio mode |
 
+`scripts/extract-early.py` also reads these optional variables:
+
+| Environment Variable | Default | Purpose |
+|---|---|---|
+| `PHYSPROOF_ATLAS_DIR` | `public/data/atlas` | Output directory of PhysProof-early's `scripts/build-proof-atlas.py --out DIR` (`manifest.json`, `atlas-<hash>.bin.gz`, `detail-<hash>-d<k>.json`). Without Atlas inputs the committed `public/api/atlas/*` is kept |
+| `PHYSPROOF_SNAPSHOT_DATE` | Date of the newest corpus commit that changed an input | `ledger.json` `corpus.snapshot_date` |
+
+The extractor never substitutes a remembered value: a missing input key, an Atlas build without its bin or a listed detail shard, or a failed validation stops the run before anything in `public/` changes. Output is generated into `.extract-staging/`, validated, then moved into place, and `public/data/provenance.json` records the corpus commit, the extractor version and the SHA-256 of every input. Without `PHYSPROOF_KV_BACKUP_DIR` the committed `public/api/state` snapshot is kept.
+
 ```bash
 # Optional: re-extract static JSON & Lean chunks (strictly read-only on PhysProof-early)
 PHYSPROOF_EARLY_DIR=../PhysProof-early python3 scripts/extract-early.py
+
+# Regenerate into a staging tree and list every file that would change; writes nothing
+PHYSPROOF_EARLY_DIR=../PhysProof-early python3 scripts/extract-early.py --check
+
+# Optional: refresh the Atlas from a fresh build (run inside PhysProof-early, then point the extractor at it)
+#   python3 scripts/build-proof-atlas.py --out /tmp/proof-atlas
+PHYSPROOF_EARLY_DIR=../PhysProof-early PHYSPROOF_ATLAS_DIR=/tmp/proof-atlas python3 scripts/extract-early.py
 
 # Optional: re-bundle 2D Proof Atlas & 3D Argon visualizers
 PHYSPROOF_EARLY_DIR=../PhysProof-early node scripts/build-visualizers.mjs
