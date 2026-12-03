@@ -2,6 +2,7 @@
 @import "katex/dist/katex.min.css";
 
 :root {
+  color-scheme: light;
   --ground: #FAFAF8;
   --surface: #F3F2EE;
   --surface-elevated: #FFFFFF;
@@ -25,6 +26,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --ground: #0D0E10;
   --surface: #14161A;
   --surface-elevated: #1A1D22;
