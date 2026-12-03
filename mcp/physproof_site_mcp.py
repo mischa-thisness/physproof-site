@@ -434,6 +434,71 @@ def build_subprocess_env(repo_root: pathlib.Path) -> Dict[str, str]:
     return env
 
 
+# One site_build at a time per server process: two concurrent `astro build` runs share and clobber dist/.
+BUILD_LOCK = threading.Lock()
+
+
+def _kill_process_tree(proc: "subprocess.Popen[str]") -> None:
+    """Kill proc and every descendant (npm -> node -> astro), not just the direct child."""
+    if proc.poll() is not None and os.name == "nt":
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+            )
+        else:
+            import signal
+
+            os.killpg(proc.pid, signal.SIGKILL)  # start_new_session=True made proc.pid the group id
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def run_process_tree(cmd: List[str], cwd: str, env: Dict[str, str], timeout: float) -> Tuple[Optional[int], str, str, bool]:
+    """Run cmd in its own process group/session and return (exit_code, stdout, stderr, timed_out).
+
+    On timeout the whole tree is killed before output is collected. subprocess.run would kill only the
+    direct child; on Windows it then waits for grandchildren that still hold the output pipes, and on
+    POSIX the orphaned grandchildren keep running after the timeout has been reported.
+    """
+    popen_kwargs: Dict[str, Any] = {}
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+    else:
+        popen_kwargs["start_new_session"] = True
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        **popen_kwargs,
+    )
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return proc.returncode, out or "", err or "", False
+    except subprocess.TimeoutExpired:
+        _kill_process_tree(proc)
+        try:
+            out, err = proc.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            # A descendant escaped the group and still holds the pipes: report without its output.
+            out, err = "", ""
+        return None, out or "", err or "", True
+
+
 # ---------------------------------------------------------------------------
 # Pure-Stdlib YAML Frontmatter Parser & Serializer (Zero PyYAML Dependency)
 # ---------------------------------------------------------------------------
@@ -2331,6 +2396,19 @@ class PhysProofSiteEngine:
                     "hint": "Set PHYSPROOF_EARLY_DIR=/path/to/PhysProof-early to run extract/visualizers, or use target='build' for the standalone static site build.",
                 }
 
+        if not BUILD_LOCK.acquire(blocking=False):
+            return False, {
+                "ok": False,
+                "error": "build_in_progress",
+                "target": tgt,
+                "message": "Another site_build is running in this server; wait for it to finish, then retry.",
+            }
+        try:
+            return self._run_build_steps(tgt, steps, timeout)
+        finally:
+            BUILD_LOCK.release()
+
+    def _run_build_steps(self, tgt: str, steps: List[Tuple[str, List[str]]], timeout: int) -> Tuple[bool, Dict[str, Any]]:
         self.broker.publish("build_started", {"target": tgt})
         t0 = time.monotonic()
         step_results: List[Dict[str, Any]] = []
@@ -2340,35 +2418,38 @@ class PhysProofSiteEngine:
         for name, cmd in steps:
             st = time.monotonic()
             try:
-                proc = subprocess.run(
-                    cmd,
-                    cwd=str(self.repo_root),
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=timeout,
-                    env=build_subprocess_env(self.repo_root),
+                code, out, err, timed_out = run_process_tree(
+                    cmd, cwd=str(self.repo_root), env=build_subprocess_env(self.repo_root), timeout=timeout
                 )
                 dt = round(time.monotonic() - st, 2)
-                step_ok = proc.returncode == 0
+                if timed_out:
+                    all_ok = False
+                    step_results.append(
+                        {
+                            "step": name,
+                            "ok": False,
+                            "exit_code": -1,
+                            "duration_seconds": dt,
+                            "error": f"Timed out after {timeout}s; the step's process tree was killed",
+                            "stdout_tail": redact_secret_text(out[-3000:], known_secrets),
+                            "stderr_tail": redact_secret_text(err[-2000:], known_secrets),
+                        }
+                    )
+                    break
+                step_ok = code == 0
                 step_results.append(
                     {
                         "step": name,
                         "ok": step_ok,
-                        "exit_code": proc.returncode,
+                        "exit_code": code,
                         "duration_seconds": dt,
-                        "stdout_tail": redact_secret_text(proc.stdout[-3000:], known_secrets),
-                        "stderr_tail": redact_secret_text(proc.stderr[-2000:], known_secrets),
+                        "stdout_tail": redact_secret_text(out[-3000:], known_secrets),
+                        "stderr_tail": redact_secret_text(err[-2000:], known_secrets),
                     }
                 )
                 if not step_ok:
                     all_ok = False
                     break
-            except subprocess.TimeoutExpired:
-                all_ok = False
-                step_results.append({"step": name, "ok": False, "exit_code": -1, "error": f"Timed out after {timeout}s"})
-                break
             except Exception as exc:
                 all_ok = False
                 step_results.append({"step": name, "ok": False, "exit_code": -1, "error": redact_secret_text(str(exc), known_secrets)})
@@ -4190,6 +4271,38 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             finally:
                 if prev_allow is not None:
                     os.environ["PHYSPROOF_SITE_ALLOW_PIPELINES"] = prev_allow
+
+            # Builds are serialised: a second site_build while one runs is refused, not run against the same dist/
+            _assert(BUILD_LOCK.acquire(blocking=False), "BUILD_LOCK held before the build-lock check")
+            try:
+                ok_l, l_res = engine.call_tool("site_build", {"target": "build", "confirm": True})
+                _assert(not ok_l and l_res["error"] == "build_in_progress", f"concurrent site_build not refused: {l_res}")
+            finally:
+                BUILD_LOCK.release()
+            # A timeout kills the whole process tree (child and grandchild), and returns promptly
+            pid_file = tmp_root / "grandchild.pid"
+            grandchild = "import os,sys,time; open(sys.argv[1],'w').write(str(os.getpid())); time.sleep(60)"
+            parent = (
+                "import subprocess,sys; "
+                f"subprocess.Popen([sys.executable, '-c', {grandchild!r}, sys.argv[1]]).wait()"
+            )
+            t_kill = time.monotonic()
+            code_k, _, _, timed_out_k = run_process_tree([sys.executable, "-c", parent, str(pid_file)], cwd=str(tmp_root), env=dict(os.environ), timeout=3)
+            _assert(timed_out_k and code_k is None, "run_process_tree did not report the timeout")
+            _assert(time.monotonic() - t_kill < 30, "run_process_tree waited for the grandchild after the timeout")
+            if os.name != "nt" and pid_file.exists():
+                gpid = int(pid_file.read_text(encoding="utf-8") or "0")
+                alive = True
+                for _ in range(50):
+                    try:
+                        os.kill(gpid, 0)
+                    except ProcessLookupError:
+                        alive = False
+                        break
+                    except PermissionError:
+                        break
+                    time.sleep(0.1)
+                _assert(not alive, "grandchild survived the build timeout")
 
             # Vendored bundles are pinned by public/vendor/PROVENANCE.json
             vend_root = tmp_root / "provenance-check" / "public"
