@@ -6,3 +6,15 @@ dist/
 .DS_Store
 __pycache__/
 *.pyc
+
+# Local secrets: never commit. `.env.example` is the only allowed template.
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc
+config.local.json

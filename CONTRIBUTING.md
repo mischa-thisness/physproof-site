@@ -44,7 +44,7 @@ Always preview writes with `dry_run: true` first, then run `site_validate_conten
 
 `.github/workflows/ci.yml` is the only workflow. It has two jobs:
 
-1. **`verify`** runs on every pull request and on every push to `main`: `npm ci`, the Astro build, the `dist/` output checks, the Python/Node syntax checks, the MCP self-test and the zero-PII scan. It references no secrets. On `main` it finishes by uploading `dist/` as the `verified-dist` artifact.
+1. **`verify`** runs on every pull request and on every push to `main`: `npm ci`, the Astro build, the `dist/` output checks, the Python/Node syntax checks, the MCP self-test and the zero-PII & secret scan (`scripts/privacy-scan.py`). It references no secrets. On `main` it finishes by uploading `dist/` as the `verified-dist` artifact.
 2. **`deploy`** has `needs: verify`, so a failing check blocks the release. It checks out no code and runs no install or build; it downloads `verified-dist` and publishes exactly those files with a pinned `wrangler` version. It is the only job that receives `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`, and it runs in the `production` environment.
 
 `deploy` only runs for a push to `main`, or for a manual **Run workflow** on `main` with the `deploy` box ticked (a manual run without the box only verifies). Pull requests and other branches can never deploy.
@@ -57,7 +57,7 @@ Maintainer setup (GitHub repository settings, one time): create the `production`
 
 - [ ] `npm run build` completes with 0 errors and all routes build cleanly.
 - [ ] `python3 mcp/physproof_site_mcp.py --self-test` passes (`ALL 6/6 SELF-TESTS PASSED`).
-- [ ] No personal file paths, emails, hostnames, or secrets were introduced.
+- [ ] No personal file paths, emails, hostnames, or secrets were introduced (`npm run check:privacy` passes). Local secrets belong in git-ignored files such as `.env.local` or `.dev.vars`, never in tracked files.
 - [ ] `.github/workflows/ci.yml` (`verify` gate, then `deploy` of the verified `dist/`) and Cloudflare Pages static headers remain intact.
 - [ ] Any new Flagship Paper or Era Journal chapter passes `site_validate_content` with 0 errors (valid Zod frontmatter, consistent honest-debt verdict, valid Lean anchors, balanced KaTeX math).
 

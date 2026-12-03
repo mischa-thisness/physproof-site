@@ -17,6 +17,7 @@
     "extract": "python scripts/extract-early.py",
     "visualizers": "node scripts/build-visualizers.mjs",
     "check:csp": "node scripts/check-csp.mjs",
+    "check:privacy": "python scripts/privacy-scan.py",
     "mcp": "python mcp/physproof_site_mcp.py",
     "mcp:http": "python mcp/physproof_site_mcp.py --http --port 18436",
     "mcp:test": "python mcp/physproof_site_mcp.py --self-test"

@@ -197,9 +197,10 @@ physproof-site/
 │   └── physproof-site/SKILL.md     # Portable cross-agent skill definition
 ├── scripts/
 │   ├── extract-early.py            # Optional read-only extractor (PhysProof-early -> public/)
+│   ├── privacy-scan.py             # Zero-PII, hardcoded-path & secret scan (CI; `npm run check:privacy`)
 │   └── build-visualizers.mjs       # Optional esbuild bundler for 2D Atlas & 3D Argon
 ├── .github/workflows/
-│   └── ci.yml                      # verify (build, MCP self-test, zero-PII scan) -> deploy (Cloudflare Pages, main only)
+│   └── ci.yml                      # verify (build, MCP self-test, zero-PII & secret scan) -> deploy (Cloudflare Pages, main only)
 ├── llms.txt                        # Repo-root AI discovery index
 ├── AGENTS.md                       # Coding-agent quick orientation
 ├── SECURITY.md                     # Threat model & vulnerability reporting
