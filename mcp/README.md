@@ -93,6 +93,12 @@ npm run -s mcp -- --print-config [http|stdio|claude|cursor|antigravity|codex|vsc
 | `site_validate_content` | Yes | Audit all MDX schemas, honest-debt consistency (verdict vs. `debtSummary`, anchor module verdicts, archive manifest), internal & Lean `/explore?module=...&line=...` links, line bounds, declaration lines (an anchor or link whose text or matching ledger entry names a declaration must land within 3 lines of its header: `anchor_line_mismatch` / `link_line_mismatch` / `ledger_line_mismatch`; unnamed lines outside any declaration are warned about), KaTeX delimiter balance, and all 32+ JSON data shards |
 | `site_build` | No | Execute `npm run build` (or optional `extract` / `visualizers` / `all`) with structured exit code, duration, stdout/stderr tails, and SSE events; refuses to run without `confirm: true` |
 
+#### Frontmatter parsing, validation and updates
+
+- **Parser:** the stdlib YAML reader handles what MDX frontmatter uses: nested block mappings and lists, quoted and plain scalars (also over several lines), literal and folded block scalars (`|`, `|-`, `|+`, `>`, `>-`, `>+`), flow lists (`[a, "b, c"]`), and full-line or trailing `# comments`. Anchors, aliases, tags, duplicate keys and multi-line flow collections are reported as `frontmatter_parse` errors instead of being misread.
+- **Schema errors vs. authoring warnings:** `schema` errors follow the Zod types in `src/content.config.ts` (for example `order: 1.5`, an empty string or an empty `anchorModules` list are valid, `line: null` is not). Editorial rules Zod does not enforce (blank text, no anchors, a non-whole anchor line, `sessionEnd` before `sessionStart`) are `authoring` warnings in `site_validate_content`; the write tools refuse to author such content.
+- **Updates (`overwrite: true`):** the keys a write tool manages are replaced by the call, and an optional managed key you omit (for example `shelfTopic`) is removed. Any other frontmatter key in the existing file is kept and written after the managed keys. YAML comments are not kept; the response warns when an update drops them or removes a key. A file whose frontmatter cannot be parsed is never rewritten (`existing_frontmatter_unparseable`): fix it by hand first.
+
 ### 4 Live Resources (`resources/read`)
 
 - `physproof-site://status` — Full site metadata, content counts, and build state JSON

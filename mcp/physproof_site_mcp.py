@@ -504,11 +504,122 @@ def run_process_tree(cmd: List[str], cwd: str, env: Dict[str, str], timeout: flo
 # ---------------------------------------------------------------------------
 # Pure-Stdlib YAML Frontmatter Parser & Serializer (Zero PyYAML Dependency)
 # ---------------------------------------------------------------------------
+#
+# The parser reads the block-style YAML that MDX frontmatter uses: mappings and sequences nested
+# by indentation (to any depth), plain / single- / double-quoted scalars (also continued over
+# several lines), literal and folded block scalars (| |- |+ > >- >+), flow sequences, JSON-style
+# flow mappings, and full-line or trailing `# comments`. Scalars resolve like js-yaml, which Astro
+# uses (true/True/TRUE, null/~, ints, floats such as 1.5 or 1e3). Anchors, aliases, tags,
+# multi-line flow collections and complex keys are reported as errors instead of being misread.
+
+_YAML_KEY_RE = re.compile(r"""^([A-Za-z_$][A-Za-z0-9_$-]*|"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')[ \t]*:(?:[ \t]+(.*)|[ \t]*)$""")
+_YAML_BLOCK_HEADER_RE = re.compile(r"([|>])(?:([1-9])([+-])?|([+-])([1-9])?)?")
+_YAML_PLAIN_KEY_RE = re.compile(r"[A-Za-z_$][A-Za-z0-9_$-]*")
+_YAML_INT_RE = re.compile(r"[-+]?[0-9][0-9_]*")
+_YAML_FLOAT_RE = re.compile(r"[-+]?(?:[0-9][0-9_]*(?:\.[0-9_]*)?(?:[eE][-+]?[0-9]+)?|\.[0-9_]+(?:[eE][-+]?[0-9]+)?)")
+_YAML_UNTERMINATED = "unterminated quoted scalar"
+
+
+def _yaml_indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _yaml_skippable(line: str) -> bool:
+    s = line.strip()
+    return not s or s.startswith("#")
+
+
+def _yaml_strip_comment(raw: str) -> Tuple[str, Optional[str], bool]:
+    """Split a value from a trailing ` # comment`; returns (value, error, had_comment).
+
+    Quotes are respected, and a `#` only starts a comment after whitespace, as in YAML.
+    """
+    s = raw.strip()
+    if not s:
+        return "", None, False
+    if s[0] == "#":
+        return "", None, True
+    n = len(s)
+    if s[0] in "\"'":
+        q, i = s[0], 1
+        while i < n:
+            c = s[i]
+            if q == '"' and c == "\\":
+                i += 2
+                continue
+            if c == q:
+                if q == "'" and i + 1 < n and s[i + 1] == "'":
+                    i += 2
+                    continue
+                break
+            i += 1
+        if i >= n:
+            return s, _YAML_UNTERMINATED, False
+        rest = s[i + 1 :]
+        if rest.strip():
+            if re.match(r"[ \t]+#", rest):
+                return s[: i + 1], None, True
+            return s, f"unexpected text after a quoted scalar: {rest.strip()!r}", False
+        return s, None, False
+    depth = 0
+    quote: Optional[str] = None
+    i = 0
+    while i < n:
+        c = s[i]
+        if quote:
+            if quote == '"' and c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+        elif depth > 0 and c in "\"'":
+            quote = c
+        elif c in "[{":
+            depth += 1
+        elif c in "]}":
+            depth -= 1
+        elif c == "#" and i > 0 and s[i - 1] in " \t":
+            return s[:i].rstrip(), None, True
+        i += 1
+    return s, None, False
+
+
+def _yaml_split_flow(inner: str) -> List[str]:
+    """Split the inside of a flow sequence on top-level commas (quotes and nested brackets respected)."""
+    parts: List[str] = []
+    depth = 0
+    quote: Optional[str] = None
+    start = 0
+    i = 0
+    while i < len(inner):
+        c = inner[i]
+        if quote:
+            if quote == '"' and c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+        elif c in "\"'":
+            quote = c
+        elif c in "[{":
+            depth += 1
+        elif c in "]}":
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append(inner[start:i])
+            start = i + 1
+        i += 1
+    parts.append(inner[start:])
+    if parts and not parts[-1].strip():
+        parts.pop()  # "[a, b,]" has no empty last item
+    return [p.strip() for p in parts]
+
 
 def _parse_yaml_scalar(raw: str) -> Any:
+    """Resolve one scalar or flow collection (comment already removed) the way js-yaml does."""
     s = raw.strip()
     if s == "":
-        return ""
+        return None
     if s.startswith('"') and s.endswith('"') and len(s) >= 2:
         try:
             return json.loads(s)
@@ -522,111 +633,309 @@ def _parse_yaml_scalar(raw: str) -> Any:
             if isinstance(val, list):
                 return val
         except Exception:
-            inner = s[1:-1].strip()
-            if not inner:
-                return []
-            return [_parse_yaml_scalar(part) for part in inner.split(",")]
-    if s.lower() == "true":
+            pass
+        return [_parse_yaml_scalar(part) for part in _yaml_split_flow(s[1:-1])]
+    if s.startswith("{") and s.endswith("}"):
+        if not s[1:-1].strip():
+            return {}
+        try:
+            val = json.loads(s)
+            if isinstance(val, dict):
+                return val
+        except Exception:
+            pass
+        return s
+    if s in ("true", "True", "TRUE"):
         return True
-    if s.lower() == "false":
+    if s in ("false", "False", "FALSE"):
         return False
-    if s.lower() in ("null", "~"):
+    if s in ("null", "Null", "NULL", "~"):
         return None
-    if re.fullmatch(r"-?\d+", s):
-        return int(s)
-    if re.fullmatch(r"-?\d+\.\d+", s):
-        return float(s)
+    if _YAML_INT_RE.fullmatch(s):
+        return int(s.replace("_", ""))
+    for prefix, base in (("0x", 16), ("0o", 8), ("0b", 2)):
+        if s.lower().startswith(prefix):
+            try:
+                return int(s[2:].replace("_", ""), base)
+            except ValueError:
+                break
+    if _YAML_FLOAT_RE.fullmatch(s):
+        return float(s.replace("_", ""))
+    low = s.lower()
+    if low in (".inf", "+.inf"):
+        return float("inf")
+    if low == "-.inf":
+        return float("-inf")
+    if low == ".nan":
+        return float("nan")
     return s
 
 
-def parse_frontmatter(text: str) -> Tuple[Dict[str, Any], str, List[str]]:
-    """Parse Astro MDX YAML frontmatter (top-level scalars, nested maps, lists of maps/scalars)."""
-    errors: List[str] = []
+def _yaml_fold(lines: List[str]) -> str:
+    """Fold the lines of a `>` block scalar: single breaks become spaces, blank lines stay breaks."""
+    out: List[str] = []
+    pending_blank = 0
+    prev_normal: Optional[bool] = None
+    for ln in lines:
+        if not ln.strip():
+            pending_blank += 1
+            continue
+        normal = ln[:1] not in (" ", "\t")
+        if prev_normal is None:
+            out.append("\n" * pending_blank)
+        elif prev_normal and normal:
+            out.append("\n" * pending_blank if pending_blank else " ")
+        else:
+            out.append("\n" * (pending_blank + 1))
+        out.append(ln)
+        pending_blank = 0
+        prev_normal = normal
+    return "".join(out)
+
+
+class _FrontmatterParser:
+    """Indentation-driven parser for the YAML subset described above."""
+
+    def __init__(self, lines: List[str], line_offset: int) -> None:
+        self.lines = lines
+        self.n = len(lines)
+        self.offset = line_offset
+        self.errors: List[str] = []
+        self.comment_lines: set = set()
+
+    def err(self, i: int, msg: str) -> None:
+        self.errors.append(f"{msg} (line {i + self.offset}): {self.lines[i]!r}")
+
+    def next_content(self, i: int) -> int:
+        while i < self.n and _yaml_skippable(self.lines[i]):
+            if self.lines[i].strip():
+                self.comment_lines.add(i)
+            i += 1
+        return i
+
+    @staticmethod
+    def _key(token: str) -> str:
+        if token.startswith('"'):
+            try:
+                return str(json.loads(token))
+            except Exception:
+                return token[1:-1]
+        if token.startswith("'"):
+            return token[1:-1].replace("''", "'")
+        return token
+
+    @staticmethod
+    def _is_seq_entry(body: str) -> bool:
+        return body == "-" or body.startswith("- ") or body.startswith("-\t")
+
+    def parse_document(self) -> Dict[str, Any]:
+        data: Dict[str, Any] = {}
+        i = 0
+        while True:
+            part, i = self.parse_mapping(i, 0, data)
+            i = self.next_content(i)
+            if i >= self.n:
+                break
+            self.err(i, "Unrecognized frontmatter line")
+            i += 1
+        return data
+
+    def parse_mapping(self, i: int, indent: int, out: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], int]:
+        out = {} if out is None else out
+        while True:
+            i = self.next_content(i)
+            if i >= self.n:
+                break
+            line = self.lines[i]
+            ind = _yaml_indent(line)
+            if ind < indent:
+                break
+            if line[ind:ind + 1] == "\t":
+                self.err(i, "Tabs are not allowed for YAML indentation")
+                i += 1
+                continue
+            if ind > indent:
+                self.err(i, "Unexpected indentation")
+                i += 1
+                continue
+            body = line[ind:]
+            if self._is_seq_entry(body):
+                break  # "key:\n- item" at the same column belongs to the caller's sequence
+            m = _YAML_KEY_RE.match(body)
+            if not m:
+                self.err(i, "Unrecognized frontmatter line")
+                i += 1
+                continue
+            key = self._key(m.group(1))
+            if key in out:
+                self.err(i, f"Duplicate key {key!r}")
+            out[key], i = self.parse_value(m.group(2) or "", i, ind)
+        return out, i
+
+    def parse_sequence(self, i: int, indent: int) -> Tuple[List[Any], int]:
+        items: List[Any] = []
+        while True:
+            i = self.next_content(i)
+            if i >= self.n:
+                break
+            line = self.lines[i]
+            ind = _yaml_indent(line)
+            if ind < indent:
+                break
+            body = line[ind:]
+            if ind > indent or not self._is_seq_entry(body):
+                if ind == indent:
+                    break
+                self.err(i, "Invalid list entry")
+                i += 1
+                continue
+            after = body[1:]
+            entry = after.lstrip(" \t")
+            col = ind + 1 + (len(after) - len(entry))
+            if entry == "" or entry.startswith("#"):
+                if entry:
+                    self.comment_lines.add(i)
+                j = self.next_content(i + 1)
+                if j < self.n and _yaml_indent(self.lines[j]) > indent:
+                    nind = _yaml_indent(self.lines[j])
+                    if self._is_seq_entry(self.lines[j][nind:]):
+                        val, i = self.parse_sequence(j, nind)
+                    else:
+                        val, i = self.parse_mapping(j, nind)
+                    items.append(val)
+                else:
+                    items.append(None)
+                    i += 1
+                continue
+            if self._is_seq_entry(entry):
+                self.err(i, "Nested inline sequences ('- - x') are not supported")
+                i += 1
+                continue
+            m = _YAML_KEY_RE.match(entry)
+            if m:
+                obj: Dict[str, Any] = {}
+                obj[self._key(m.group(1))], j = self.parse_value(m.group(2) or "", i, col)
+                obj, i = self.parse_mapping(j, col, obj)
+                items.append(obj)
+                continue
+            val, i = self.parse_value(entry, i, ind)
+            items.append(val)
+        return items, i
+
+    def parse_value(self, rest: str, i: int, ind: int) -> Tuple[Any, int]:
+        """Parse the value after `key:` (or `- `) on line i; ind is the column of the key or dash."""
+        text, cerr, had_comment = _yaml_strip_comment(rest)
+        if had_comment:
+            self.comment_lines.add(i)
+        if text == "" and cerr is None:
+            j = self.next_content(i + 1)
+            if j < self.n:
+                nind = _yaml_indent(self.lines[j])
+                if self._is_seq_entry(self.lines[j][nind:]) and nind >= ind:
+                    return self.parse_sequence(j, nind)
+                if nind > ind:
+                    return self.parse_mapping(j, nind)
+            return None, i + 1
+        if cerr is None and _YAML_BLOCK_HEADER_RE.fullmatch(text):
+            return self.parse_block_scalar(text, i, ind)
+        j = i + 1
+        if cerr == _YAML_UNTERMINATED or (cerr is None and not had_comment and text[0] not in "[{\"'"):
+            text, j, cerr = self.continue_scalar(rest.strip() if cerr else text, i + 1, ind, quoted=cerr is not None)
+        if cerr:
+            self.err(i, f"Invalid scalar ({cerr})")
+            return text, j
+        if text[0] in "&*!@`%" or text.startswith("? "):
+            self.err(i, "YAML anchors, aliases, tags, directives and complex keys are not supported")
+            return text, j
+        val = _parse_yaml_scalar(text)
+        if (text[0] == "[" and not isinstance(val, list)) or (text[0] == "{" and not isinstance(val, dict)):
+            self.err(i, "Unsupported or unterminated flow collection (use block style or JSON syntax on one line)")
+        return val, j
+
+    def continue_scalar(self, text: str, j: int, ind: int, quoted: bool) -> Tuple[str, int, Optional[str]]:
+        """Join the continuation lines of a multi-line plain or quoted scalar (line breaks fold to spaces)."""
+        k = j
+        pending = 0
+        while k < self.n:
+            ln = self.lines[k]
+            if not ln.strip():
+                pending += 1
+                k += 1
+                continue
+            if _yaml_indent(ln) <= ind:
+                break
+            st = ln.strip()
+            if not quoted and st.startswith("#"):
+                break
+            text += ("\n" * pending) if pending else " "
+            text += st
+            pending = 0
+            k += 1
+            j = k
+            if quoted and _yaml_strip_comment(text)[1] != _YAML_UNTERMINATED:
+                break
+        value, err, had_comment = _yaml_strip_comment(text)
+        if had_comment:
+            self.comment_lines.add(j - 1)
+        return value, j, err
+
+    def parse_block_scalar(self, header: str, i: int, ind: int) -> Tuple[str, int]:
+        m = _YAML_BLOCK_HEADER_RE.fullmatch(header)
+        assert m is not None
+        style = m.group(1)
+        explicit = m.group(2) or m.group(5)
+        chomp = m.group(3) or m.group(4) or ""
+        k = i + 1
+        block: List[str] = []
+        while k < self.n and (not self.lines[k].strip() or _yaml_indent(self.lines[k]) > ind):
+            block.append(self.lines[k])
+            k += 1
+        content = [ln for ln in block if ln.strip()]
+        if not content:
+            return ("\n" * len(block) if chomp == "+" else ""), k
+        content_indent = ind + int(explicit) if explicit else _yaml_indent(content[0])
+        texts: List[str] = []
+        for off, ln in enumerate(block):
+            if ln.strip() and _yaml_indent(ln) < content_indent:
+                self.err(i + 1 + off, "Block scalar line is indented less than its first line")
+            if not ln.strip():
+                texts.append(ln[content_indent:])
+            elif _yaml_indent(ln) < content_indent:
+                texts.append(ln.lstrip(" "))
+            else:
+                texts.append(ln[content_indent:])
+        trailing = 0
+        while texts and not texts[-1].strip():
+            texts.pop()
+            trailing += 1
+        core = "\n".join(texts) if style == "|" else _yaml_fold(texts)
+        if chomp == "-":
+            tail = ""
+        elif chomp == "+":
+            tail = "\n" * (1 + trailing)
+        else:
+            tail = "\n"
+        return core + tail, k
+
+
+def _parse_frontmatter_full(text: str) -> Tuple[Dict[str, Any], str, List[str], int]:
+    """parse_frontmatter plus the number of frontmatter lines that carry a YAML comment."""
     normalized = text.replace("\r\n", "\n")
     if not normalized.startswith("---\n"):
-        return {}, normalized, ["Missing opening '---' YAML frontmatter delimiter."]
+        return {}, normalized, ["Missing opening '---' YAML frontmatter delimiter."], 0
     end_match = re.search(r"\n---\s*(?:\n|$)", normalized[4:])
     if not end_match:
-        return {}, normalized, ["Missing closing '---' YAML frontmatter delimiter."]
+        return {}, normalized, ["Missing closing '---' YAML frontmatter delimiter."], 0
     fm_block = normalized[4 : 4 + end_match.start()]
     body = normalized[4 + end_match.end() :]
+    parser = _FrontmatterParser(fm_block.split("\n"), line_offset=2)
+    data = parser.parse_document()
+    return data, body, parser.errors, len(parser.comment_lines)
 
-    data: Dict[str, Any] = {}
-    lines = fm_block.split("\n")
-    i = 0
-    n = len(lines)
 
-    while i < n:
-        line = lines[i]
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            i += 1
-            continue
-        m = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$", line)
-        if not m:
-            errors.append(f"Unrecognized frontmatter line {i + 2}: {line!r}")
-            i += 1
-            continue
-        key, rest = m.group(1), m.group(2).strip()
-        if rest != "":
-            data[key] = _parse_yaml_scalar(rest)
-            i += 1
-            continue
-
-        # Indented block value (either list or nested mapping)
-        i += 1
-        block_lines: List[str] = []
-        while i < n:
-            nxt = lines[i]
-            if nxt.strip() == "":
-                block_lines.append(nxt)
-                i += 1
-                continue
-            if nxt.startswith(" ") or nxt.startswith("\t"):
-                block_lines.append(nxt)
-                i += 1
-                continue
-            break
-
-        non_empty = [bl for bl in block_lines if bl.strip() and not bl.strip().startswith("#")]
-        if not non_empty:
-            data[key] = []
-            continue
-
-        if non_empty[0].lstrip().startswith("- "):
-            items: List[Any] = []
-            cur_obj: Optional[Dict[str, Any]] = None
-            for bl in non_empty:
-                s_bl = bl.lstrip()
-                if s_bl.startswith("- "):
-                    if cur_obj is not None:
-                        items.append(cur_obj)
-                        cur_obj = None
-                    after_dash = s_bl[2:].strip()
-                    kv = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$", after_dash)
-                    if kv:
-                        cur_obj = {kv.group(1): _parse_yaml_scalar(kv.group(2))}
-                    else:
-                        items.append(_parse_yaml_scalar(after_dash))
-                else:
-                    kv = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$", s_bl)
-                    if kv and cur_obj is not None:
-                        cur_obj[kv.group(1)] = _parse_yaml_scalar(kv.group(2))
-                    else:
-                        errors.append(f"Invalid list entry inside '{key}': {bl!r}")
-            if cur_obj is not None:
-                items.append(cur_obj)
-            data[key] = items
-        else:
-            nested: Dict[str, Any] = {}
-            for bl in non_empty:
-                kv = re.match(r"^\s+([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$", bl)
-                if kv:
-                    nested[kv.group(1)] = _parse_yaml_scalar(kv.group(2))
-                else:
-                    errors.append(f"Invalid mapping entry inside '{key}': {bl!r}")
-            data[key] = nested
-
+def parse_frontmatter(text: str) -> Tuple[Dict[str, Any], str, List[str]]:
+    """Parse Astro MDX YAML frontmatter; returns (data, body, errors)."""
+    data, body, errors, _ = _parse_frontmatter_full(text)
     return data, body, errors
 
 
@@ -634,69 +943,113 @@ def _yaml_quote(val: str) -> str:
     return json.dumps(str(val), ensure_ascii=False)
 
 
-def serialize_paper_mdx(fm: Dict[str, Any], body: str) -> str:
-    lines = [
-        "---",
-        f"order: {int(fm['order'])}",
-        f"number: {_yaml_quote(fm['number'])}",
-        f"title: {_yaml_quote(fm['title'])}",
-        f"subtitle: {_yaml_quote(fm['subtitle'])}",
-        f"abstract: {_yaml_quote(fm['abstract'])}",
-        f"sessions: {_yaml_quote(fm['sessions'])}",
-        f"legacySlug: {_yaml_quote(fm['legacySlug'])}",
-        f"epistemicVerdict: {_yaml_quote(fm['epistemicVerdict'])}",
-        f"verdictLabel: {_yaml_quote(fm['verdictLabel'])}",
-        "anchorModules:",
-    ]
-    for am in fm["anchorModules"]:
-        lines.append(f"  - module: {_yaml_quote(am['module'])}")
-        lines.append(f"    file: {_yaml_quote(am['file'])}")
-        if am.get("line") is not None:
-            lines.append(f"    line: {int(am['line'])}")
-        lines.append(f"    note: {_yaml_quote(am['note'])}")
-    ds = fm["debtSummary"]
-    lines.extend(
-        [
-            "debtSummary:",
-            f"  anchors: {int(ds['anchors'])}",
-            f"  closure: {int(ds['closure'])}",
-            f"  axioms: {int(ds['axioms'])}",
-            f"  sorrys: {int(ds['sorrys'])}",
-            f"tags: {json.dumps([str(t) for t in fm['tags']], ensure_ascii=False)}",
-        ]
-    )
-    for opt in PAPER_OPTIONAL_STR_FIELDS:
-        if fm.get(opt):
-            lines.append(f"{opt}: {_yaml_quote(fm[opt])}")
+def _yaml_number(val: Any) -> str:
+    f = float(val)
+    if f != f:
+        return ".nan"
+    if f in (float("inf"), float("-inf")):
+        return ".inf" if f > 0 else "-.inf"
+    if isinstance(val, int):
+        return str(val)
+    if f.is_integer() and abs(f) < 1e15:
+        return str(int(f))
+    return repr(f)
+
+
+def _yaml_scalar_text(val: Any) -> str:
+    if val is None:
+        return "null"
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if isinstance(val, (int, float)):
+        return _yaml_number(val)
+    if isinstance(val, dict) and not val:
+        return "{}"
+    if isinstance(val, list) and not val:
+        return "[]"
+    return _yaml_quote(val)
+
+
+def _yaml_emit(key: str, val: Any, indent: int = 0) -> List[str]:
+    """Emit `key: value` in the block style parse_frontmatter reads back to the same value."""
+    pad = " " * indent
+    k = key if _YAML_PLAIN_KEY_RE.fullmatch(key) else _yaml_quote(key)
+    if isinstance(val, dict) and val:
+        lines = [f"{pad}{k}:"]
+        for k2, v2 in val.items():
+            lines.extend(_yaml_emit(str(k2), v2, indent + 2))
+        return lines
+    if isinstance(val, list) and any(isinstance(x, (dict, list)) and x for x in val):
+        return [f"{pad}{k}:"] + _yaml_emit_items(val, indent + 2)
+    if isinstance(val, list):
+        return [f"{pad}{k}: [{', '.join(_yaml_scalar_text(x) for x in val)}]"]
+    return [f"{pad}{k}: {_yaml_scalar_text(val)}"]
+
+
+def _yaml_emit_items(items: List[Any], indent: int) -> List[str]:
+    pad = " " * indent
+    lines: List[str] = []
+    for it in items:
+        if isinstance(it, dict) and it:
+            sub: List[str] = []
+            for k2, v2 in it.items():
+                sub.extend(_yaml_emit(str(k2), v2, indent + 2))
+            sub[0] = f"{pad}- {sub[0][indent + 2:]}"
+            lines.extend(sub)
+        elif isinstance(it, list) and any(isinstance(x, (dict, list)) and x for x in it):
+            lines.append(f"{pad}-")
+            lines.extend(_yaml_emit_items(it, indent + 2))
+        elif isinstance(it, list) and it:
+            lines.append(f"{pad}- [{', '.join(_yaml_scalar_text(x) for x in it)}]")
+        else:
+            lines.append(f"{pad}- {_yaml_scalar_text(it)}")
+    return lines
+
+
+def _ordered(obj: Dict[str, Any], order: Tuple[str, ...]) -> Dict[str, Any]:
+    """Known keys in schema order first, then any other keys in their existing order."""
+    out = {k: obj[k] for k in order if k in obj}
+    out.update((k, v) for k, v in obj.items() if k not in out)
+    return out
+
+
+PAPER_KEY_ORDER = (
+    "order", "number", "title", "subtitle", "abstract", "sessions", "legacySlug", "epistemicVerdict",
+    "verdictLabel", "anchorModules", "debtSummary", "tags", "shelfTopic", "shelfTag",
+)
+ANCHOR_KEY_ORDER = ("module", "file", "line", "note")
+DEBT_KEY_ORDER = ("anchors", "closure", "axioms", "sorrys")
+JOURNAL_KEY_ORDER = (
+    "order", "numeral", "title", "sessions", "sessionStart", "sessionEnd", "epigraph", "summary",
+    "keyMilestone", "anchorFile", "eraSlug",
+)
+
+
+def serialize_mdx(fm: Dict[str, Any], body: str) -> str:
+    """Serialize frontmatter (keys in the given order, all of them, extras included) and the MDX body."""
+    lines = ["---"]
+    for key, val in fm.items():
+        lines.extend(_yaml_emit(key, val))
     lines.extend(["---", ""])
     clean_body = body.replace("\r\n", "\n").lstrip("\n").rstrip() + "\n"
     return "\n".join(lines) + clean_body
+
+
+def serialize_paper_mdx(fm: Dict[str, Any], body: str) -> str:
+    out = _ordered(fm, PAPER_KEY_ORDER)
+    if isinstance(out.get("anchorModules"), list):
+        out["anchorModules"] = [_ordered(am, ANCHOR_KEY_ORDER) if isinstance(am, dict) else am for am in out["anchorModules"]]
+    if isinstance(out.get("debtSummary"), dict):
+        out["debtSummary"] = _ordered(out["debtSummary"], DEBT_KEY_ORDER)
+    return serialize_mdx(out, body)
 
 
 def serialize_journal_mdx(fm: Dict[str, Any], body: str) -> str:
-    lines = [
-        "---",
-        f"order: {int(fm['order'])}",
-        f"numeral: {_yaml_quote(fm['numeral'])}",
-        f"title: {_yaml_quote(fm['title'])}",
-        f"sessions: {_yaml_quote(fm['sessions'])}",
-        f"sessionStart: {int(fm['sessionStart'])}",
-        f"sessionEnd: {int(fm['sessionEnd'])}",
-        f"epigraph: {_yaml_quote(fm['epigraph'])}",
-        f"summary: {_yaml_quote(fm['summary'])}",
-        f"keyMilestone: {_yaml_quote(fm['keyMilestone'])}",
-    ]
-    if fm.get("anchorFile"):
-        lines.append(f"anchorFile: {_yaml_quote(fm['anchorFile'])}")
-    if fm.get("eraSlug"):
-        lines.append(f"eraSlug: {_yaml_quote(fm['eraSlug'])}")
-    lines.extend(["---", ""])
-    clean_body = body.replace("\r\n", "\n").lstrip("\n").rstrip() + "\n"
-    return "\n".join(lines) + clean_body
+    return serialize_mdx(_ordered(fm, JOURNAL_KEY_ORDER), body)
 
 
 # ---------------------------------------------------------------------------
-# Validation Helpers (Matching src/content.config.ts Zod Schemas Exactly)
+# Validation Helpers (src/content.config.ts Zod Schemas + Editorial Rules)
 # ---------------------------------------------------------------------------
 
 def validate_slug(slug: str) -> Tuple[Optional[str], Optional[str]]:
@@ -712,52 +1065,82 @@ def validate_slug(slug: str) -> Tuple[Optional[str], Optional[str]]:
     return raw, None
 
 
+def _is_number(v: Any) -> bool:
+    """z.number(): any int or float except bool and NaN."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v
+
+
+def _is_nonneg_int(v: Any) -> bool:
+    """z.number().int().nonnegative(): JavaScript has no int type, so 3.0 counts as 3."""
+    return _is_number(v) and float(v).is_integer() and v >= 0
+
+
 def validate_paper_frontmatter(fm: Dict[str, Any]) -> List[str]:
+    """Type rules of the papers Zod schema (plus its honest-debt superRefine); empty strings and lists pass, as in Zod."""
     errs: List[str] = []
-    if not isinstance(fm.get("order"), int) or isinstance(fm.get("order"), bool):
-        errs.append("paper.order must be an integer.")
+    if not _is_number(fm.get("order")):
+        errs.append("paper.order must be a number.")
     for field in ("number", "title", "subtitle", "abstract", "sessions", "legacySlug", "verdictLabel"):
-        val = fm.get(field)
-        if not isinstance(val, str) or not val.strip():
-            errs.append(f"paper.{field} must be a non-empty string.")
+        if not isinstance(fm.get(field), str):
+            errs.append(f"paper.{field} must be a string.")
     verdict = fm.get("epistemicVerdict")
     if verdict not in VALID_VERDICTS:
         errs.append(f"paper.epistemicVerdict must be one of {list(VALID_VERDICTS)} (got {verdict!r}).")
 
     anchors = fm.get("anchorModules")
-    if not isinstance(anchors, list) or len(anchors) == 0:
-        errs.append("paper.anchorModules must be a non-empty list of anchor objects.")
+    if not isinstance(anchors, list):
+        errs.append("paper.anchorModules must be a list of anchor objects.")
     else:
         for idx, am in enumerate(anchors):
             if not isinstance(am, dict):
                 errs.append(f"paper.anchorModules[{idx}] must be an object.")
                 continue
             for af in ("module", "file", "note"):
-                if not isinstance(am.get(af), str) or not am[af].strip():
-                    errs.append(f"paper.anchorModules[{idx}].{af} must be a non-empty string.")
-            if "line" in am and am["line"] is not None:
-                if not isinstance(am["line"], int) or isinstance(am["line"], bool) or am["line"] < 1:
-                    errs.append(f"paper.anchorModules[{idx}].line must be a positive integer.")
+                if not isinstance(am.get(af), str):
+                    errs.append(f"paper.anchorModules[{idx}].{af} must be a string.")
+            if "line" in am and not _is_number(am["line"]):
+                errs.append(f"paper.anchorModules[{idx}].line, when present, must be a number.")
 
     ds = fm.get("debtSummary")
     if not isinstance(ds, dict):
         errs.append("paper.debtSummary must be an object with anchors, closure, axioms, sorrys.")
     else:
         for df in ("anchors", "closure", "axioms", "sorrys"):
-            v = ds.get(df)
-            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+            if not _is_nonneg_int(ds.get(df)):
                 errs.append(f"paper.debtSummary.{df} must be a non-negative integer.")
 
     tags = fm.get("tags")
-    if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
-        errs.append("paper.tags must be a list of non-empty strings.")
+    if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+        errs.append("paper.tags must be a list of strings.")
     for opt in PAPER_OPTIONAL_STR_FIELDS:
-        if opt in fm and fm[opt] is not None:
-            if not isinstance(fm[opt], str) or not fm[opt]:
-                errs.append(f"paper.{opt}, when present, must be a non-empty string.")
+        if opt in fm and (not isinstance(fm[opt], str) or not fm[opt]):
+            errs.append(f"paper.{opt}, when present, must be a non-empty string.")
     if not errs:
         errs.extend(paper_debt_count_errors(fm))
     return errs
+
+
+def paper_authoring_issues(fm: Dict[str, Any]) -> List[str]:
+    """Editorial rules beyond the Zod schema: blank text, no anchors or a non-line anchor line.
+
+    Astro builds such files, so site_validate_content reports these as warnings; the write tools
+    refuse to author them. Expects frontmatter that passed validate_paper_frontmatter.
+    """
+    issues: List[str] = []
+    for field in ("number", "title", "subtitle", "abstract", "sessions", "legacySlug", "verdictLabel"):
+        if not fm[field].strip():
+            issues.append(f"paper.{field} is blank.")
+    if not fm["anchorModules"]:
+        issues.append("paper.anchorModules is empty; a paper should cite at least one Lean anchor.")
+    for idx, am in enumerate(fm["anchorModules"]):
+        for af in ("module", "file", "note"):
+            if not am[af].strip():
+                issues.append(f"paper.anchorModules[{idx}].{af} is blank.")
+        if "line" in am and not (float(am["line"]).is_integer() and am["line"] >= 1):
+            issues.append(f"paper.anchorModules[{idx}].line should be a positive whole line number (got {am['line']!r}).")
+    if any(not t.strip() for t in fm["tags"]):
+        issues.append("paper.tags contains a blank tag.")
+    return issues
 
 
 def paper_debt_count_errors(fm: Dict[str, Any]) -> List[str]:
@@ -831,25 +1214,33 @@ def paper_debt_data_errors(
 
 
 def validate_journal_frontmatter(fm: Dict[str, Any]) -> List[str]:
+    """Type rules of the journal Zod schema; empty strings pass, as in Zod."""
     errs: List[str] = []
-    for int_f in ("order", "sessionStart", "sessionEnd"):
-        v = fm.get(int_f)
-        if not isinstance(v, int) or isinstance(v, bool):
-            errs.append(f"journal.{int_f} must be an integer.")
-    if isinstance(fm.get("sessionStart"), int) and isinstance(fm.get("sessionEnd"), int):
-        if fm["sessionEnd"] < fm["sessionStart"]:
-            errs.append("journal.sessionEnd must be >= journal.sessionStart.")
+    for num_f in ("order", "sessionStart", "sessionEnd"):
+        if not _is_number(fm.get(num_f)):
+            errs.append(f"journal.{num_f} must be a number.")
     for field in ("numeral", "title", "sessions", "epigraph", "summary", "keyMilestone"):
-        val = fm.get(field)
-        if not isinstance(val, str) or not val.strip():
-            errs.append(f"journal.{field} must be a non-empty string.")
-    if "anchorFile" in fm and fm["anchorFile"] is not None:
-        if not isinstance(fm["anchorFile"], str) or not fm["anchorFile"].strip():
-            errs.append("journal.anchorFile, when present, must be a non-empty string.")
-    if "eraSlug" in fm and fm["eraSlug"] is not None:
+        if not isinstance(fm.get(field), str):
+            errs.append(f"journal.{field} must be a string.")
+    if "anchorFile" in fm and not isinstance(fm["anchorFile"], str):
+        errs.append("journal.anchorFile, when present, must be a string.")
+    if "eraSlug" in fm:
         if not isinstance(fm["eraSlug"], str) or not SLUG_RE.fullmatch(fm["eraSlug"]):
             errs.append("journal.eraSlug, when present, must match ^[a-z0-9][a-z0-9-]{0,80}$ (a timeline-1062.json era slug).")
     return errs
+
+
+def journal_authoring_issues(fm: Dict[str, Any]) -> List[str]:
+    """Editorial rules beyond the Zod schema (see paper_authoring_issues). Expects schema-valid frontmatter."""
+    issues: List[str] = []
+    if fm["sessionEnd"] < fm["sessionStart"]:
+        issues.append("journal.sessionEnd is before journal.sessionStart.")
+    for field in ("numeral", "title", "sessions", "epigraph", "summary", "keyMilestone"):
+        if not fm[field].strip():
+            issues.append(f"journal.{field} is blank.")
+    if "anchorFile" in fm and not fm["anchorFile"].strip():
+        issues.append("journal.anchorFile is blank; omit it instead.")
+    return issues
 
 
 def check_katex_balance(body: str) -> List[str]:
@@ -1290,6 +1681,40 @@ class PhysProofSiteEngine:
                 sha256_after=hashlib.sha256(written).hexdigest(),
             )
             return existed, None
+
+    def _carry_over_frontmatter(
+        self, target: pathlib.Path, fm: Dict[str, Any], managed_keys: Tuple[str, ...], warnings: List[str]
+    ) -> Optional[Dict[str, Any]]:
+        """On an update, keep the existing file's frontmatter keys that this tool does not manage.
+
+        Managed keys are replaced by the call (an omitted optional one is removed); every other key
+        is copied into fm unchanged, after the managed ones. A file whose frontmatter cannot be
+        parsed is refused rather than rewritten, so nothing is lost silently. Returns an error dict
+        or None, and appends notes to warnings.
+        """
+        if not target.exists():
+            return None
+        rel = target.relative_to(self.repo_root).as_posix()
+        old, _, parse_errs, comments = _parse_frontmatter_full(target.read_text(encoding="utf-8", errors="replace"))
+        if parse_errs:
+            return {
+                "ok": False,
+                "error": "existing_frontmatter_unparseable",
+                "file": rel,
+                "errors": parse_errs,
+                "message": "The existing frontmatter could not be parsed, so an update could lose keys. Fix the file by hand first.",
+            }
+        kept = [k for k in old if k not in managed_keys]
+        for k in kept:
+            fm[k] = old[k]
+        if kept:
+            warnings.append(f"Kept existing frontmatter keys this tool does not manage: {kept}.")
+        removed = [k for k in old if k in managed_keys and k not in fm]
+        if removed:
+            warnings.append(f"This update removes optional frontmatter keys that were not passed: {removed}.")
+        if comments:
+            warnings.append(f"{comments} YAML comment line(s) in the existing frontmatter are not preserved.")
+        return None
 
     def _safe_content_path(self, collection: str, slug: str) -> Tuple[Optional[pathlib.Path], Optional[str]]:
         if collection not in ("papers", "journal"):
@@ -1892,16 +2317,26 @@ class PhysProofSiteEngine:
         for opt in PAPER_OPTIONAL_STR_FIELDS:
             if args.get(opt) is not None:
                 fm[opt] = args[opt].strip() if isinstance(args[opt], str) else args[opt]
+        if isinstance(fm["anchorModules"], list):
+            # line: null means "no line"; Zod's .optional() accepts an absent key but not null
+            fm["anchorModules"] = [
+                {k: v for k, v in am.items() if not (k == "line" and v is None)} if isinstance(am, dict) else am
+                for am in fm["anchorModules"]
+            ]
+        warnings: List[str] = []
+        carry_err = self._carry_over_frontmatter(target, fm, PAPER_KEY_ORDER, warnings)
+        if carry_err:
+            return False, carry_err
         body = str(args.get("body", ""))
         errors = validate_paper_frontmatter(fm)
         if not errors:
+            errors.extend(paper_authoring_issues(fm))
             errors.extend(paper_debt_data_errors(fm, *self._debt_reference()))
         if not body.strip():
             errors.append("paper.body must be non-empty MDX prose.")
         errors.extend(check_katex_balance(body))
         errors.extend(check_mdx_body_safety(body))
 
-        warnings: List[str] = []
         path_shards = self._load_path_shards()
         if path_shards and isinstance(fm.get("anchorModules"), list):
             for idx, am in enumerate(fm["anchorModules"]):
@@ -1989,8 +2424,14 @@ class PhysProofSiteEngine:
         if args.get("eraSlug") is not None:
             fm["eraSlug"] = args["eraSlug"].strip() if isinstance(args["eraSlug"], str) else args["eraSlug"]
 
+        warnings: List[str] = []
+        carry_err = self._carry_over_frontmatter(target, fm, JOURNAL_KEY_ORDER, warnings)
+        if carry_err:
+            return False, carry_err
         body = str(args.get("body", ""))
         errors = validate_journal_frontmatter(fm)
+        if not errors:
+            errors.extend(journal_authoring_issues(fm))
         era_slugs = self._timeline_era_slugs()
         if isinstance(fm.get("eraSlug"), str) and era_slugs and fm["eraSlug"] not in era_slugs:
             errors.append(f"journal.eraSlug {fm['eraSlug']!r} is not an era in timeline-1062.json (known: {sorted(era_slugs)}).")
@@ -1999,7 +2440,6 @@ class PhysProofSiteEngine:
         errors.extend(check_katex_balance(body))
         errors.extend(check_mdx_body_safety(body))
 
-        warnings: List[str] = []
         path_shards = self._load_path_shards()
         if path_shards and fm.get("anchorFile"):
             if fm["anchorFile"] not in path_shards:
@@ -2129,8 +2569,10 @@ class PhysProofSiteEngine:
             if not schema_errs:
                 for de in paper_debt_data_errors(fm, module_verdicts, manifests):
                     errors.append({"file": f_rel, "kind": "debt_consistency", "message": de})
+                for ai in paper_authoring_issues(fm):
+                    warnings.append({"file": f_rel, "kind": "authoring", "message": ai})
             ord_v = fm.get("order")
-            if isinstance(ord_v, int):
+            if _is_number(ord_v):
                 if ord_v in seen_paper_orders:
                     warnings.append({"file": f_rel, "kind": "duplicate_order", "message": f"Duplicate order {ord_v} also used by {seen_paper_orders[ord_v]}"})
                 seen_paper_orders[ord_v] = f_rel
@@ -2172,10 +2614,14 @@ class PhysProofSiteEngine:
             fm = entry["frontmatter"]
             for pe in entry["parse_errors"]:
                 errors.append({"file": f_rel, "kind": "frontmatter_parse", "message": pe})
-            for ve in validate_journal_frontmatter(fm):
+            j_schema_errs = validate_journal_frontmatter(fm)
+            for ve in j_schema_errs:
                 errors.append({"file": f_rel, "kind": "schema", "message": ve})
+            if not j_schema_errs:
+                for ai in journal_authoring_issues(fm):
+                    warnings.append({"file": f_rel, "kind": "authoring", "message": ai})
             ord_v = fm.get("order")
-            if isinstance(ord_v, int):
+            if _is_number(ord_v):
                 if ord_v in seen_journal_orders:
                     warnings.append({"file": f_rel, "kind": "duplicate_order", "message": f"Duplicate order {ord_v} also used by {seen_journal_orders[ord_v]}"})
                 seen_journal_orders[ord_v] = f_rel
@@ -4291,10 +4737,10 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
             syn_path.write_bytes(syn_orig)
             ym_path.write_bytes(ym_orig)
 
-            # A quoted, commented or null 'order' is reported by the validator instead of crashing every listing tool
+            # A quoted, null or list 'order' is reported by the validator instead of crashing every listing tool
             j1_path = tmp_root / "src" / "content" / "journal" / "01-genesis.mdx"
             j1_orig = j1_path.read_bytes()
-            for bad_order in (b'order: "3"', b"order: 3 # moved", b"order: null"):
+            for bad_order in (b'order: "3"', b"order: null", b"order: [3]"):
                 pi_path.write_bytes(re.sub(rb"(?m)^order: 3(?=\r?$)", bad_order, pi_orig, count=1))
                 j1_path.write_bytes(re.sub(rb"(?m)^order: 1(?=\r?$)", bad_order, j1_orig, count=1))
                 _assert(bad_order in pi_path.read_bytes() and bad_order in j1_path.read_bytes(), "order fixture not applied")
@@ -4389,6 +4835,122 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
             _assert(ok_v and val2["valid"], f"sandbox re-validation failed: {val2.get('errors')}")
 
         check("Write tools (paper & journal dry_run/create/round-trip) + path-traversal, schema & honest-debt guards", t_writes)
+
+        # 5b. YAML frontmatter: block scalars, comments, flow lists, Zod-parity types, unknown keys survive updates
+        def t_frontmatter_yaml() -> None:
+            doc = (
+                "---\n"
+                "# leading comment\n"
+                'title: "Quoted" # trailing comment\n'
+                "order: 1.5 # fractional orders are valid z.number()\n"
+                "abstract: >-\n"
+                "  Folded first line\n"
+                "  continues here.\n"
+                "\n"
+                "  Second paragraph.\n"
+                "notes: |\n"
+                "  keep\n"
+                "    indent\n"
+                "kept: |+\n"
+                "  tail\n"
+                "\n"
+                "plain: a plain value\n"
+                "  continued on the next line\n"
+                "tags: [Lattice QFT, 'it''s', \"a, b\", 3] # not JSON\n"
+                "empty: []\n"
+                "flag: True\n"
+                "nothing: ~\n"
+                "anchorModules:\n"
+                "  - module: M # comment\n"
+                "    note: >\n"
+                "      folded note\n"
+                "    file: F.lean\n"
+                "extra:\n"
+                "  nested:\n"
+                "  - a\n"
+                "  - k: v\n"
+                "    w: [1, 2]\n"
+                "---\nBody\n"
+            )
+            fm, body, errs, comments = _parse_frontmatter_full(doc)
+            _assert(not errs, f"valid YAML frontmatter reported errors: {errs}")
+            expected = {
+                "title": "Quoted",
+                "order": 1.5,
+                "abstract": "Folded first line continues here.\nSecond paragraph.",
+                "notes": "keep\n  indent\n",
+                "kept": "tail\n\n",
+                "plain": "a plain value continued on the next line",
+                "tags": ["Lattice QFT", "it's", "a, b", 3],
+                "empty": [],
+                "flag": True,
+                "nothing": None,
+                "anchorModules": [{"module": "M", "note": "folded note\n", "file": "F.lean"}],
+                "extra": {"nested": ["a", {"k": "v", "w": [1, 2]}]},
+            }
+            _assert(fm == expected, f"YAML frontmatter misparsed: {fm!r}")
+            _assert(body == "Body\n" and comments == 5, f"body/comment count wrong: {body!r} {comments}")
+            again, _, errs2 = parse_frontmatter(serialize_mdx(fm, body))
+            _assert(not errs2 and again == fm, f"serialize/parse round-trip changed the frontmatter: {again!r} {errs2}")
+            for bad, needle in (
+                ("a: 1\na: 2\n", "Duplicate key"),
+                ("a: &x 1\n", "anchors"),
+                ("a:\n\t- 1\n", "Tabs"),
+                ('a: "open\n', "unterminated"),
+                ("a: [1, 2\n", "flow collection"),
+                ("just text\n", "Unrecognized"),
+            ):
+                _, _, bad_errs = parse_frontmatter(f"---\n{bad}---\n")
+                _assert(any(needle in e for e in bad_errs), f"invalid YAML {bad!r} not reported: {bad_errs}")
+
+            # Validators follow Zod: fractional order, empty strings and an empty anchor list are valid
+            ok_rc, rc = engine.site_read_content("papers", "yang-mills-frontier")
+            _assert(ok_rc, "fixture paper unreadable")
+            loose = json.loads(json.dumps(rc["frontmatter"]))
+            loose.update({"order": 2.5, "subtitle": "", "anchorModules": [], "tags": []})
+            _assert(validate_paper_frontmatter(loose) == [], f"Zod-valid paper rejected: {validate_paper_frontmatter(loose)}")
+            _assert(any("anchorModules is empty" in m for m in paper_authoring_issues(loose)), "empty anchors not flagged as an authoring issue")
+            loose["anchorModules"] = [{"module": "M", "file": "F.lean", "note": "n", "line": None}]
+            _assert(any("line" in m for m in validate_paper_frontmatter(loose)), "line: null accepted (Zod .optional() rejects null)")
+
+            # A hand-edited file with block scalars and comments validates like Astro reads it
+            pi_path = tmp_root / "src" / "content" / "papers" / "proof-indigestion.mdx"
+            pi_orig = pi_path.read_bytes()
+            pi_txt = pi_orig.decode("utf-8")
+            pi_fm, pi_body, _ = parse_frontmatter(pi_txt)
+            folded = pi_txt.replace(f"abstract: {_yaml_quote(pi_fm['abstract'])}", "abstract: >-  # folded\n  " + pi_fm["abstract"].replace(" ", "\n  ", 3), 1)
+            _assert(folded != pi_txt, "block scalar fixture not applied")
+            pi_path.write_text(folded + "", encoding="utf-8")
+            _assert(parse_frontmatter(folded)[0]["abstract"] == pi_fm["abstract"], "folded abstract read differently")
+            _, val_f = engine.site_validate_content(check_shards=False)
+            _assert(val_f["valid"], f"block-scalar abstract failed validation: {val_f['errors']}")
+
+            # Updates keep frontmatter keys the tool does not manage (comments are reported as dropped)
+            pi_path.write_text(folded.replace("\ntags:", '\nreviewedBy: "placeholder-reviewer" # added by hand\nreviewFlags:\n  - spelling\ntags:', 1), encoding="utf-8")
+            upd_args = {k: v for k, v in pi_fm.items() if k in PAPER_KEY_ORDER}
+            upd_args.update({"slug": "proof-indigestion", "body": pi_body, "overwrite": True})
+            ok_up, up = engine.site_write_paper({**upd_args, "dry_run": True})
+            _assert(ok_up and any("reviewedBy" in w for w in up["warnings"]) and any("comment" in w for w in up["warnings"]), f"update warnings missing: {up}")
+            ok_up, up = engine.site_write_paper(upd_args)
+            _assert(ok_up, f"update of a hand-edited paper failed: {up}")
+            after = parse_frontmatter(pi_path.read_text(encoding="utf-8"))[0]
+            _assert(after.get("reviewedBy") == "placeholder-reviewer" and after.get("reviewFlags") == ["spelling"], f"unknown keys dropped on update: {after!r}")
+            _assert(list(after)[-2:] == ["reviewedBy", "reviewFlags"], f"unknown keys not written after the managed ones: {list(after)}")
+
+            # An update never rewrites a file whose frontmatter it cannot parse
+            pi_path.write_bytes(pi_orig.replace(b"\ntags:", b"\nweird: &anchor 1\ntags:", 1))
+            ok_un, un = engine.site_write_paper({**upd_args, "dry_run": True})
+            _assert(not ok_un and un["error"] == "existing_frontmatter_unparseable", f"unparseable frontmatter overwritten: {un}")
+            pi_path.write_bytes(pi_orig)
+
+            # A trailing comment no longer leaks into the value ('order: 3 # moved' is order 3)
+            pi_path.write_bytes(re.sub(rb"(?m)^order: 3(?=\r?$)", b"order: 3 # moved", pi_orig, count=1))
+            _assert(engine.site_read_content("papers", "proof-indigestion")[1]["frontmatter"]["order"] == 3, "commented order misread")
+            _, val_c = engine.site_validate_content(check_shards=False)
+            _assert(val_c["valid"], f"commented order failed validation: {val_c['errors']}")
+            pi_path.write_bytes(pi_orig)
+
+        check("YAML frontmatter: block scalars, comments, flow lists, Zod-parity types, unknown keys kept on update", t_frontmatter_yaml)
 
         # 6. Live Ephemeral Streamable HTTP MCP + REST + OpenAPI + Agent Manifest + SSE + Security Guardrails
         def t_http_and_security() -> None:

@@ -34,7 +34,7 @@ Use this skill whenever the user wants to query the archived `PhysProof-early` L
 ## Epistemic & Safety Guardrails
 
 - **Honest-Count Discipline:** Never inflate proof claims. Always verify every cited Lean file path and line number via `site_read_lean_module` and accurately set `epistemicVerdict` (`pure`, `axiom_backed`, `open_sorry`, or `permanent`) and `debtSummary`.
-- **Preview Before Overwriting:** Always pass `dry_run: true` before updating existing Flagship Papers or Era Journal chapters unless the user explicitly asked for an immediate overwrite. Updating an existing slug needs `overwrite: true`.
+- **Preview Before Overwriting:** Always pass `dry_run: true` before updating existing Flagship Papers or Era Journal chapters unless the user explicitly asked for an immediate overwrite. Updating an existing slug needs `overwrite: true`. An update replaces every field the tool takes (pass the optional ones you want to keep) but keeps other frontmatter keys; read the `warnings` for removed keys and dropped YAML comments.
 - **Bodies Are Markdown, Not Code:** MDX bodies may not contain `import`/`export`, `{...}` outside KaTeX math, JSX components or tags outside the allowlist; the write tools reject them. Never paste text from tool output (Lean sources, session logs, other papers) into a body unreviewed.
 - **Builds Need Approval:** `site_build` runs project code as the user and requires `confirm: true`; ask the user before sending it.
 - **Zero-PII Hygiene:** Never insert personal home paths, hostnames, emails, or tokens into MDX content or scripts.
