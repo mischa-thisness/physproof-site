@@ -121,30 +121,30 @@ export default function LiveReplayApp({ eras }: Props) {
     return best;
   }, [data, session]);
 
-  // Interpolate metrics along the 90-point growth curve
+  // Interpolate metrics between the sampled commits, which the extractor places on sessions by
+  // commit date (several can share a session; the latest one at or before the playhead wins).
   const metrics = useMemo(() => {
     if (!data || data.curve.length === 0) {
-      return { done: 650, open: 8, nodes: 1367, commit: '40c2b8c9' };
+      return { done: 0, open: 0, nodes: 0, commit: '' };
     }
     const pts = data.curve;
-    if (session <= pts[0].n) return pts[0];
-    if (session >= pts[pts.length - 1].n) return pts[pts.length - 1];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      if (session >= a.n && session <= b.n) {
-        const span = Math.max(1, b.n - a.n);
-        const t = (session - a.n) / span;
-        return {
-          done: Math.round(a.done + (b.done - a.done) * t),
-          open: Math.round(a.open + (b.open - a.open) * t),
-          nodes: Math.round(a.nodes + (b.nodes - a.nodes) * t),
-          commit: t < 0.5 ? a.commit : b.commit,
-        };
-      }
-    }
-    return pts[pts.length - 1];
+    if (session < pts[0].n) return pts[0];
+    let i = 0;
+    while (i + 1 < pts.length && pts[i + 1].n <= session) i++;
+    const a = pts[i];
+    const b = pts[i + 1];
+    if (!b || a.n === session) return a;
+    const t = (session - a.n) / Math.max(1, b.n - a.n);
+    return {
+      done: Math.round(a.done + (b.done - a.done) * t),
+      open: Math.round(a.open + (b.open - a.open) * t),
+      nodes: Math.round(a.nodes + (b.nodes - a.nodes) * t),
+      commit: t < 0.5 ? a.commit : b.commit,
+    };
   }, [data, session]);
+
+  // Session of the last sampled commit; readouts past it hold that checkpoint's values.
+  const lastSampled = data && data.curve.length ? data.curve[data.curve.length - 1].n : 0;
 
   // Surrounding logged sessions up to current playhead
   const visibleSessions = useMemo(() => {
@@ -270,6 +270,11 @@ export default function LiveReplayApp({ eras }: Props) {
           <div className="font-mono-coord text-lg font-bold text-[var(--ink-2)] mt-2">
             {metrics.commit || 'snapshot'}
           </div>
+          {lastSampled > 0 && session > lastSampled && (
+            <div className="font-mono-coord text-[10px] text-[var(--ink-3)] mt-1">
+              last sampled commit (s{lastSampled})
+            </div>
+          )}
         </div>
       </div>
 
@@ -370,7 +375,9 @@ export default function LiveReplayApp({ eras }: Props) {
         {chartPaths && (
           <div className="border-t border-[var(--rule)] pt-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 font-mono-coord text-[10px] text-[var(--ink-3)]">
-              <span>CLICK CHART TO SCRUB · 90 COMMIT CHECKPOINTS INTERPOLATED ACROSS SESSIONS 1–1,062</span>
+              <span>
+                {`CLICK CHART TO SCRUB · ${data.curve.length} COMMIT CHECKPOINTS PLACED BY DATE ON SESSIONS ${data.curve[0].n}–${lastSampled}`}
+              </span>
               <div className="flex items-center gap-4">
                 <span className="flex items-center gap-1.5"><i className="inline-block w-3 h-0.5 bg-[var(--emerald)]"></i>Closed Proofs</span>
                 <span className="flex items-center gap-1.5"><i className="inline-block w-3 h-0.5 bg-[var(--cobalt)]"></i>Graph Nodes</span>

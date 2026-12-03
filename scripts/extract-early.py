@@ -21,7 +21,9 @@ Environment variables (all optional; portable relative defaults are used if unse
   PHYSPROOF_KV_BACKUP_DIR Optional directory containing current-state.json backup
 """
 
+import bisect
 import collections
+import datetime
 import gzip
 import hashlib
 import importlib.util
@@ -239,6 +241,47 @@ def build_static_api(cur_state, raw_events):
     }
     events = {"events": recent_events, "revision": len(recent_events), "archived": True}
     return static_state, events, recent_events
+
+
+def place_curve(raw_samples, sessions):
+    """Place growth-history samples (one per sampled git commit) on the session axis.
+
+    A sample that names its session keeps it. Otherwise its commit time is mapped to the
+    session logs by date: onto the sessions logged that UTC day (spread by time of day), or
+    else onto the latest session logged before it. Undated sessions in between are left to
+    the client's interpolation. Every real sample is kept, the last one included, and no
+    point is invented; several samples can share a session and stay in commit order.
+    """
+    run = ""
+    axis = []  # (monotone date, session n); a few logs are dated out of order
+    for n, d in sorted((s["n"], s["d"]) for s in sessions if s.get("d")):
+        run = max(run, d)
+        axis.append((run, n))
+    days = [d for d, _ in axis]
+    curve = []
+    for sm in raw_samples:
+        n = sm.get("session")
+        ts = sm.get("ts")
+        if n is None:
+            if not isinstance(ts, (int, float)) or not axis:
+                sys.exit(f"growth sample {sm.get('commit')!r} has neither a session nor a timestamp to place it by")
+            t = datetime.datetime.fromtimestamp(ts, datetime.timezone.utc)
+            day = t.date().isoformat()
+            lo, hi = bisect.bisect_left(days, day), bisect.bisect_right(days, day)
+            if hi > lo:
+                frac = (t.hour * 3600 + t.minute * 60 + t.second) / 86400
+                n = axis[lo][1] + round(frac * (axis[hi - 1][1] - axis[lo][1]))
+            else:
+                n = axis[lo - 1][1] if lo > 0 else 1
+        curve.append({
+            "n": int(n),
+            "done": sm.get("done") or 0,
+            "open": sm.get("open") or 0,
+            "nodes": sm.get("nodes") or 0,
+            "ts": ts,
+            "commit": (sm.get("commit") or "")[:8],
+        })
+    return sorted(curve, key=lambda c: (c["n"], c["ts"] or 0))
 
 
 def reproject_committed_api():
@@ -590,26 +633,8 @@ def main():
         {"n": 1062, "label": "Session 1,062 · Final Verified Snapshot", "tag": "archive", "note": "1,367 modules, 79,627 scanned declarations (99.22% pure), 650 done, 8 open sorrys, 32 permanent admissions."},
     ]
 
-    # Normalize growth curve samples (90 git commits -> interpolated session trajectory)
-    raw_samples = growth.get("samples") or []
-    curve = []
-    total_samples = max(1, len(raw_samples) - 1)
-    for idx, sm in enumerate(raw_samples):
-        sess_est = sm.get("session")
-        if sess_est is None:
-            sess_est = max(1, round(1 + (idx / total_samples) * 1061))
-        curve.append({
-            "n": int(sess_est),
-            "done": sm.get("done") or 0,
-            "open": sm.get("open") or 0,
-            "nodes": sm.get("nodes") or 0,
-            "ts": sm.get("ts"),
-            "commit": (sm.get("commit") or "")[:8],
-        })
-    # Ensure monotonic session ordering and final 1062 anchor reconciled with Honest Ledger
-    curve.sort(key=lambda x: x["n"])
-    curve = [c for c in curve if c["n"] < 1062]
-    curve.append({"n": 1062, "done": 650, "open": 8, "nodes": 1367, "ts": 1795114047, "commit": "40c2b8c9"})
+    # Growth curve: each sampled commit is placed on the session it was taken during (by date).
+    curve = place_curve(growth.get("samples") or [], sessions)
 
     # Sample key activity events for the live feed log
     feed_events = []
@@ -753,7 +778,16 @@ def self_test():
             else:
                 raise AssertionError(f"copy_public_text copied leaking output: {leaky}")
             assert not dst.exists(), leaky
-    print("extract-early self-test PASSED (allowlist projection, leak guard).")
+    # Growth samples go on the session logged at their commit date, never on their index.
+    day = lambda d, h=0: int(datetime.datetime(2026, 3, d, h, tzinfo=datetime.timezone.utc).timestamp())
+    logs = [{"n": 1, "d": "2026-03-12"}, {"n": 3, "d": "2026-03-12"}, {"n": 4, "d": ""},
+            {"n": 7, "d": "2026-03-14"}, {"n": 8, "d": "2026-03-13"}, {"n": 9, "d": "2026-03-20"}]
+    samples = [{"done": 1, "ts": day(12, 0), "commit": "a" * 10}, {"done": 2, "ts": day(12, 23), "commit": "b"},
+               {"done": 3, "ts": day(13), "commit": "c"}, {"done": 4, "ts": day(16), "commit": "d"},
+               {"done": 5, "ts": day(16, 5), "commit": "e"}, {"done": 6, "session": 9, "ts": None, "commit": "f"}]
+    placed = [(c["n"], c["done"]) for c in place_curve(samples, logs)]
+    assert placed == [(1, 1), (3, 2), (3, 3), (8, 4), (8, 5), (9, 6)], placed
+    print("extract-early self-test PASSED (allowlist projection, leak guard, curve placement).")
 
 
 if __name__ == "__main__":
