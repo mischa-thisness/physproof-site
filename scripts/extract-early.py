@@ -728,6 +728,13 @@ def generate(pub):
     sorry_stats = require(sorry_db, "stats", SORRY)
     audit_stats = require(audit_db, "stats", AUD)
     bench_stats = require(benchmark, "stats", BENCH)
+    # Experiments scored neither pass nor fail (datum records such as etp_equational_laws carry
+    # pass: null). Published so pass + fail + unscored always adds up to the total on the site.
+    bench_unscored = (require(bench_stats, "total_experiments", BENCH + " stats")
+                      - require(bench_stats, "pass_count", BENCH + " stats")
+                      - require(bench_stats, "fail_count", BENCH + " stats"))
+    if bench_unscored < 0:
+        sys.exit(f"ERROR: {BENCH} stats: pass_count + fail_count exceeds total_experiments.")
     ig_stats = require(import_graph, "stats", IG)
     scanned = require(axiom_census, "scanned", AX)
     pure = require(axiom_census, "pure", AX)
@@ -784,6 +791,7 @@ def generate(pub):
             "total_experiments": require(bench_stats, "total_experiments", BENCH + " stats"),
             "pass_count": require(bench_stats, "pass_count", BENCH + " stats"),
             "fail_count": require(bench_stats, "fail_count", BENCH + " stats"),
+            "unscored_count": bench_unscored,
             "pass_rate_pct": round(100.0 * require(bench_stats, "pass_rate", BENCH + " stats"), 1),
             "unique_labs": require(bench_stats, "unique_labs", BENCH + " stats"),
             "year_span": f"{require(bench_stats, 'year_min', BENCH)}–{require(bench_stats, 'year_max', BENCH)}",

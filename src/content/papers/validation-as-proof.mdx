@@ -3,7 +3,7 @@ order: 7
 number: "07"
 title: "Validation as Proof"
 subtitle: "Machine-Inspectable Empirical Benchmarks Across 376 Measurements, Mutation Testing & the Session 926 Audit"
-abstract: "Rewritten at Session 926 after an adversarial line-by-line audit (AUDIT-2026-10-08.md), Validation as Proof strips inflated empirical-adequacy claims and defines the exact contribution of the 169-file Validation subtree: exact rational interval comparisons against 376 lab measurements (368 pass, 7 flagged), backed by a Mutation Laboratory and zero project axioms."
+abstract: "Rewritten at Session 926 after an adversarial line-by-line audit (AUDIT-2026-10-08.md), Validation as Proof strips inflated empirical-adequacy claims and defines the exact contribution of the 169-file Validation subtree: exact rational interval comparisons against 376 lab measurements (368 pass, 7 flagged, 1 unscored datum record), backed by a Mutation Laboratory and zero project axioms."
 sessions: "001–926 (Audited Rewrite)"
 legacySlug: "validation-as-proof"
 epistemicVerdict: "pure"
@@ -64,7 +64,7 @@ What Lean 4 guarantees—with zero IEEE-754 rounding drift—is that given an ex
 
 $$L \;\le\; \mu - k\sigma \quad \text{or} \quad |\hat{y} - \mu| \;\le\; k\sigma$$
 
-is verified inside $\mathbb{Q}$. Across **169 Validation modules**, the suite spans **376 measurements** from **205 laboratories** (`1929–2026`): **368 pass** and **7 are explicitly flagged** (**97.9%**), alongside **258 registered predictions** and **93 explicit refutations** in [`Omnibus.lean`](/explore?module=PhysProof/Validation/Omnibus.lean).
+is verified inside $\mathbb{Q}$. Across **169 Validation modules**, the suite spans **376 measurements** from **205 laboratories** (`1929–2026`): **368 pass**, **7 are explicitly flagged** and **1 is an unscored datum record** (**97.9%** pass), alongside **258 registered predictions** and **93 explicit refutations** in [`Omnibus.lean`](/explore?module=PhysProof/Validation/Omnibus.lean).
 
 ## 3. Why the 7 Flagged Misses Prove the Harness Has Teeth
 

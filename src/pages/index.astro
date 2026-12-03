@@ -174,7 +174,7 @@ const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%
           <div class="swiss-kicker">EMPIRICAL BENCHMARKS</div>
           <div class="font-mono-coord text-3xl md:text-4xl font-bold text-[var(--cobalt)]">{empirical.pass_rate_pct}%</div>
           <div class="text-xs text-[var(--ink-2)] tabular">
-            {empirical.pass_count}/{empirical.total_experiments} pass · {empirical.unique_labs} labs ({empirical.year_span})
+            {empirical.pass_count}/{empirical.total_experiments} pass · {empirical.fail_count} fail{empirical.unscored_count > 0 && ` · ${empirical.unscored_count} unscored`} · {empirical.unique_labs} labs ({empirical.year_span})
           </div>
         </div>
       </div>

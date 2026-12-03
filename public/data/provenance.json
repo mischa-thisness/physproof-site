@@ -1,7 +1,7 @@
 {
   "extractor": "scripts/extract-early.py",
   "extractor_version": "3",
-  "extractor_sha256": "bcf3e7a64b78b2e642cbb08ab6d881f957f950cca85aa78ff732223fb5609de5",
+  "extractor_sha256": "76b93eedba3be52f1199d4e6d6b3f3fbdbe39dc43e168ce6f2cf55e01c92f362",
   "generated_at": "2026-12-03T05:20:24Z",
   "corpus": {
     "name": "PhysProof-early",

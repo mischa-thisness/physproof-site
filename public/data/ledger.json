@@ -39,6 +39,7 @@
     "total_experiments": 376,
     "pass_count": 368,
     "fail_count": 7,
+    "unscored_count": 1,
     "pass_rate_pct": 97.9,
     "unique_labs": 205,
     "year_span": "1929–2026",

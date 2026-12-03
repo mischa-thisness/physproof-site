@@ -65,6 +65,8 @@ export interface LedgerData {
     total_experiments: number;
     pass_count: number;
     fail_count: number;
+    /** Experiments recorded as data, scored neither pass nor fail (pass + fail + unscored = total). */
+    unscored_count: number;
     pass_rate_pct: number;
     unique_labs: number;
     year_span: string;
