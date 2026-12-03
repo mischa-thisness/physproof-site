@@ -9,11 +9,16 @@ up), so a local, git-ignored `.env.local` or `.dev.vars` never fails the scan
 but a staged one does. Outside a git checkout it walks the tree instead.
 
 Two kinds of finding:
-  - content: personal home paths, Tailscale names, personal e-mail domains,
-    agent scratch paths, and common credential formats (private keys, GitHub,
-    AWS, Slack, OpenAI/Anthropic-style, Google, npm, Stripe live keys);
+  - content: home paths (Windows, macOS, Linux), Tailscale names, e-mail
+    addresses (other than example.* and no-reply placeholders), private,
+    CGNAT and link-local IPv4 addresses, agent scratch paths, and common
+    credential formats (private keys, GitHub, AWS, Slack, OpenAI/Anthropic-
+    style, Google, npm, Stripe live keys);
   - file names that hold secrets by convention (.env.*, .dev.vars, *.pem,
     *.key, *.p12, .npmrc, config.local.json), which .gitignore also excludes.
+
+`find_leaks(text)` is also used by scripts/extract-early.py, which refuses to
+write public JSON that would fail this scan.
 
 Stdlib only, like the rest of the Python tooling.
 """
@@ -35,10 +40,21 @@ SELF_EXEMPT = {"scripts/privacy-scan.py"}
 PII_PATTERNS = [
     ("windows_home", re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]+", re.I)),
     ("macos_home", re.compile(r"/Users/[A-Za-z0-9._-]+")),
+    ("linux_home", re.compile(r"(?<![A-Za-z0-9_.-])/home/[A-Za-z0-9._-]+")),
     ("tailscale_dns", re.compile(r"\b[a-z0-9-]+\.[a-z0-9-]+\.ts\.net\b", re.I)),
     ("personal_email", re.compile(r"[a-zA-Z0-9._%+-]+@(?:gmail\.com|thisness\.us)\b", re.I)),
+    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")),
+    ("private_ipv4", re.compile(
+        r"(?<![0-9.])(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}"
+        r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2})(?![0-9]|\.\d)"
+    )),
     ("agent_scratch", re.compile(r"\.gemini[/\\]antigravity", re.I)),
 ]
+PERSONAL_EMAIL = PII_PATTERNS[4][1]
+# Placeholder addresses that may appear in docs and examples.
+ALLOWED_EMAIL = re.compile(
+    r"@(?:example\.(?:com|org|net)|[a-z0-9-]+\.example|users\.noreply\.github\.com)$|^no-?reply@", re.I
+)
 
 SECRET_PATTERNS = [
     ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
@@ -59,6 +75,19 @@ SECRET_LABELS = {label for label, _ in SECRET_PATTERNS}
 # allowed template.
 SECRET_FILE_GLOBS = [".env", ".env.*", ".dev.vars", ".dev.vars.*", "*.pem", "*.key", "*.p12", "*.pfx", ".npmrc", "config.local.json"]
 SECRET_FILE_ALLOW = {".env.example"}
+
+
+def find_leaks(text: str) -> list[tuple[str, str]]:
+    """Return (label, sample) for every PII/secret match in text; credential samples are masked."""
+    found: list[tuple[str, str]] = []
+    for label, rx in CONTENT_PATTERNS:
+        for m in rx.finditer(text):
+            sample = m.group(0)
+            if label == "email" and (ALLOWED_EMAIL.search(sample) or PERSONAL_EMAIL.fullmatch(sample)):
+                continue  # documentation placeholder, or already reported as personal_email
+            # CI logs are public: never echo a credential, only its prefix.
+            found.append((label, sample[:8] + "***" if label in SECRET_LABELS else sample[:80]))
+    return found
 
 
 def candidate_files() -> list[pathlib.Path]:
@@ -88,12 +117,7 @@ def scan() -> list[tuple[str, str, str]]:
         if "atlas" in parts and "bin" in parts:
             continue
         txt = path.read_text(encoding="utf-8", errors="ignore")
-        for label, rx in CONTENT_PATTERNS:
-            for m in rx.finditer(txt):
-                sample = m.group(0)
-                # CI logs are public: never echo a credential, only its prefix.
-                sample = sample[:8] + "***" if label in SECRET_LABELS else sample[:80]
-                hits.append((rel, label, sample))
+        hits.extend((rel, label, sample) for label, sample in find_leaks(txt))
     return hits
 
 

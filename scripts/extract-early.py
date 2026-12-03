@@ -6,6 +6,15 @@ KV Atlas/state backup) and emits deterministic, CDN-ready static JSON, sharded L
 source chunks, and static /api/* files for 2D Atlas & 3D Argon.
 NEVER modifies PhysProof-early or the public PhysProof repository.
 
+/api/state and /api/events are built from an allowlist of fields (STATE_SPEC, EVENT_SPEC)
+rather than copied, and every JSON file is checked with scripts/privacy-scan.py's patterns
+before it is written; the run stops instead of publishing an e-mail, home path, private
+IP or credential.
+
+    python scripts/extract-early.py                   # full extraction (needs PhysProof-early)
+    python scripts/extract-early.py --reproject-api   # re-apply the allowlist to the committed
+                                                      # public/api/state and public/api/events
+
 Environment variables (all optional; portable relative defaults are used if unset):
   PHYSPROOF_SITE_DIR      Path to this physproof-site checkout (default: repo root)
   PHYSPROOF_EARLY_DIR     Path to local PhysProof-early archive (default: ../PhysProof-early)
@@ -15,6 +24,7 @@ Environment variables (all optional; portable relative defaults are used if unse
 import collections
 import gzip
 import hashlib
+import importlib.util
 import json
 import os
 import pathlib
@@ -47,12 +57,30 @@ def load_json(path):
     return json.loads(path.read_text(encoding="utf-8", errors="replace"))
 
 
+def _load_privacy_scan():
+    spec = importlib.util.spec_from_file_location("privacy_scan", pathlib.Path(__file__).resolve().parent / "privacy-scan.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+PRIVACY = _load_privacy_scan()
+
+
 def save_json(path, obj, compact=True):
-    path.parent.mkdir(parents=True, exist_ok=True)
     if compact:
         txt = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
     else:
         txt = json.dumps(obj, ensure_ascii=False, indent=2)
+    # Everything written here is published. Refuse output that the CI privacy scan would
+    # reject (e-mails, home paths, private IPs, credential formats) instead of writing it.
+    leaks = PRIVACY.find_leaks(txt)
+    if leaks:
+        rel = path.relative_to(SITE).as_posix() if path.is_relative_to(SITE) else path.name
+        for label, sample in leaks[:20]:
+            print(f"ERROR: {rel}: {label}: {sample}", file=sys.stderr)
+        sys.exit(f"Refusing to write {rel}: {len(leaks)} PII/secret match(es). Fix the source or the projection.")
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(txt, encoding="utf-8")
 
 
@@ -118,6 +146,103 @@ def sanitize_state_obj(obj):
     return obj
 
 
+# ── Public allowlist for /api/state and /api/events ──
+# Both files are built from private operational sources (the KV state backup and the agent
+# event log in .session-continuity.json). Only fields that the Argon/Atlas bundles in
+# public/vendor read are published, by building new objects from these keys. Everything
+# else is dropped, including publish nonces, git tree/root hashes, refresh timestamps,
+# event and investigation ids, and any field that appears upstream in the future.
+# KEEP copies a subtree as is; it is only used for numeric summaries.
+KEEP = "keep"
+
+
+def _fields(*names, **nested):
+    spec = {n: KEEP for n in names}
+    spec.update(nested)
+    return spec
+
+
+EVENT_SPEC = _fields(
+    "type", "target", "message", "timestamp", "session_id", "agent", "attribution",
+    "branch", "channel", "depth", "analogy", "analogy_conf", "analogy_breaks",
+)
+STATE_SPEC = _fields(
+    "synced_at",
+    sorry_db=_fields(
+        "generated", "stats", "meta", "session",
+        sorrys=[_fields(
+            "name", "file", "line", "status", "difficulty", "kind", "attempts", "note", "description",
+            "reference", "sorry_count", "strategy", "tags", "blocks", "proof_kind", "provenance",
+            "vacuous", "verification",
+            attempt_history=[_fields("session", "strategy", "result", "reason", "timestamp", "source")],
+        )],
+        nodes=[_fields(
+            "file", "body", "id", "label", "phase", "difficulty", "blocks", "blockedBy", "desc",
+            "relevance", "ref", "url", "integrity", "findings", "contagion", "axiom_count", "status",
+            "sorry_count", "milestone", "domain",
+            links=[_fields("title", "url", "type")],
+        )],
+        derived_bounds=_fields(
+            "count", "files_with", "files_total", "core_count", "wave_w_count", "wave_s_count", "wave_count",
+            items=[_fields("thm", "file")],
+        ),
+    ),
+    audit=_fields(
+        "generated", "stats",
+        findings=[_fields("type", "axioms", "file", "line", "declaration", "session", "reason")],
+        nodes=[_fields("file", "id", "label", "phase", "integrity", "findings", "contagion", "tainted")],
+    ),
+)
+
+
+def project(obj, spec):
+    """Rebuild obj from the keys named in spec, keeping the source key order."""
+    if spec == KEEP:
+        return obj
+    if isinstance(spec, list):
+        return [project(x, spec[0]) for x in obj] if isinstance(obj, list) else []
+    if not isinstance(obj, dict):
+        return {}
+    return {k: project(v, spec[k]) for k, v in obj.items() if k in spec}
+
+
+def public_event(ev):
+    ev2 = project(ev, EVENT_SPEC)
+    if isinstance(ev2.get("message"), str) and "<svg" in ev2["message"].lower():
+        ev2["message"] = clean_prose(ev2["message"])
+    return ev2
+
+
+def build_static_api(cur_state, raw_events):
+    """Return the public /api/state and /api/events payloads."""
+    cur_state = project(sanitize_state_obj(cur_state or {}), STATE_SPEC)
+    recent_events = [public_event(ev) for ev in raw_events if isinstance(ev, dict)]
+    static_state = {
+        "state": cur_state,
+        "lastSync": cur_state.get("synced_at", "2026-11-19T19:02:30Z"),
+        "lastActivity": recent_events[-1].get("timestamp") if recent_events else "2026-11-19T19:02:30Z",
+        "events": recent_events[-80:],
+        "sessions": [],
+        "archived": True,
+    }
+    events = {"events": recent_events, "revision": len(recent_events), "archived": True}
+    return static_state, events, recent_events
+
+
+def reproject_committed_api():
+    """Apply the allowlist to the committed public/api/state and /api/events (no corpus needed).
+
+    /api/events holds the newest 200 events and /api/state the newest 80 of them, so both are
+    rebuilt from the committed /api/events plus the committed state snapshot.
+    """
+    committed_state = load_json(API_DIR / "state")
+    committed_events = load_json(API_DIR / "events").get("events") or []
+    static_state, events, _ = build_static_api(committed_state.get("state") or {}, committed_events)
+    save_json(API_DIR / "state", static_state, compact=True)
+    save_json(API_DIR / "events", events, compact=True)
+    print(f"Re-projected public/api/state and public/api/events ({len(events['events'])} events).")
+
+
 def main():
     if not EARLY.exists():
         print(
@@ -180,27 +305,13 @@ def main():
         shutil.copy2(uv_src, API_DIR / "unified-validation")
 
     cur_state = (
-        sanitize_state_obj(load_json(KV_BACKUP / "current-state.json"))
+        load_json(KV_BACKUP / "current-state.json")
         if KV_BACKUP is not None and (KV_BACKUP / "current-state.json").exists()
         else {}
     )
-    raw_recent = (continuity.get("events") or [])[-200:]
-    recent_events = []
-    for ev in raw_recent:
-        ev2 = dict(ev)
-        if isinstance(ev2.get("message"), str) and "<svg" in ev2["message"].lower():
-            ev2["message"] = clean_prose(ev2["message"])
-        recent_events.append(ev2)
-    static_state = {
-        "state": cur_state,
-        "lastSync": cur_state.get("synced_at", "2026-11-19T19:02:30Z"),
-        "lastActivity": recent_events[-1].get("timestamp") if recent_events else "2026-11-19T19:02:30Z",
-        "events": recent_events[-80:],
-        "sessions": [],
-        "archived": True,
-    }
+    static_state, events_payload, recent_events = build_static_api(cur_state, (continuity.get("events") or [])[-200:])
     save_json(API_DIR / "state", static_state, compact=True)
-    save_json(API_DIR / "events", {"events": recent_events, "revision": len(recent_events), "archived": True}, compact=True)
+    save_json(API_DIR / "events", events_payload, compact=True)
     save_json(
         API_DIR / "intelligence",
         {
@@ -575,5 +686,55 @@ def main():
     print("DONE!")
 
 
+def self_test():
+    """Check the allowlist and the leak guard without touching public/ (run by CI)."""
+    import tempfile
+
+    state = {
+        "sorry_db": {
+            "stats": {"open": 8, "phases": {"0": {"done": 1}}},
+            "sorrys": [{"name": "s", "file": "F.lean", "secret_field": "x",
+                        "attempt_history": [{"session": 1, "reclassified_by": "agent-host"}]}],
+            "publish": {"nonce": "0" * 32, "seat": "workstation", "git_hash_full": "f" * 40},
+        },
+        "audit": {"stats": {"high": 0}, "auto_checks": {"x": 1}},
+        "git_hash": "abc", "lessons": "free text", "synced_at": "2026-01-01T00:00:00Z",
+        "new_upstream_field": {"hostname": "box"},
+    }
+    events = [{"type": "build", "message": "ok", "timestamp": "t1", "session_id": "1", "event_id": "u-1",
+               "investigation_id": "i-1", "git_hash": "abc", "webhook_url": "https://hooks.invalid/x"}]
+    st, ev, recent = build_static_api(state, events)
+    expect_state = {
+        "sorry_db": {"stats": {"open": 8, "phases": {"0": {"done": 1}}},
+                     "sorrys": [{"name": "s", "file": "F.lean", "attempt_history": [{"session": 1}]}]},
+        "audit": {"stats": {"high": 0}},
+        "synced_at": "2026-01-01T00:00:00Z",
+    }
+    assert st["state"] == expect_state, st["state"]
+    assert ev["events"] == [{"type": "build", "message": "ok", "timestamp": "t1", "session_id": "1"}], ev
+    assert st["lastSync"] == "2026-01-01T00:00:00Z" and st["lastActivity"] == "t1" and recent == ev["events"]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ok = pathlib.Path(tmp) / "ok.json"
+        save_json(ok, {"msg": "contact user@example.com about 8.8.8.8"})
+        assert ok.exists()
+        for bad in ({"m": "ops" + "@" + "corp-internal.invalid.org"}, {"m": "host 192.168.0." + "7"},
+                    {"m": "/home/" + "someone/x"}, {"m": "gh" + "p_" + "A" * 36}):
+            out = pathlib.Path(tmp) / "bad.json"
+            try:
+                save_json(out, bad)
+            except SystemExit:
+                pass
+            else:
+                raise AssertionError(f"save_json wrote leaking output: {bad}")
+            assert not out.exists(), bad
+    print("extract-early self-test PASSED (allowlist projection, leak guard).")
+
+
 if __name__ == "__main__":
-    main()
+    if "--self-test" in sys.argv[1:]:
+        self_test()
+    elif "--reproject-api" in sys.argv[1:]:
+        reproject_committed_api()
+    else:
+        main()
