@@ -167,6 +167,43 @@ def detect_repo_root(override: Optional[str] = None) -> pathlib.Path:
     return pathlib.Path(__file__).resolve().parent.parent
 
 
+def parse_bool_arg(args: Dict[str, Any], key: str, default: bool) -> Tuple[Optional[bool], Optional[str]]:
+    """Strict boolean argument: true/false or the strings "true"/"false"; anything else is an error.
+
+    bool("false") is True, so flags must never be coerced with bool().
+    """
+    val = args.get(key)
+    if val is None:
+        return default, None
+    if isinstance(val, bool):
+        return val, None
+    if isinstance(val, str) and val.strip().lower() in ("true", "false"):
+        return val.strip().lower() == "true", None
+    return None, f"'{key}' must be a boolean (true or false), got {val!r}."
+
+
+def write_text_atomic(target: pathlib.Path, text: str) -> None:
+    """Write UTF-8 text with LF line endings to a temp file beside target, then os.replace() it in."""
+    fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        # mkstemp creates 0600 files; keep the existing file's mode, else a normal 0644 content file.
+        if target.exists():
+            shutil.copymode(str(target), tmp_name)
+        else:
+            os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, str(target))
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 # Only these variables reach site_build subprocesses: enough for node/npm/python to start on
 # macOS, Linux and Windows, plus the pipeline path overrides. Tokens, cloud credentials and
 # NODE_OPTIONS-style injection hooks in the server's environment are not passed on.
@@ -776,6 +813,31 @@ class PhysProofSiteEngine:
         self.broker = broker or EventBroker()
         self._lock = threading.RLock()
         self._cache: Dict[str, Tuple[float, Any]] = {}
+        self._write_lock = threading.Lock()
+
+    @staticmethod
+    def _parse_write_flags(args: Dict[str, Any]) -> Tuple[Dict[str, bool], Optional[Dict[str, Any]]]:
+        flags: Dict[str, bool] = {}
+        errors: List[str] = []
+        for key in ("overwrite", "dry_run", "strict_anchors"):
+            val, err = parse_bool_arg(args, key, False)
+            if err:
+                errors.append(err)
+            else:
+                flags[key] = bool(val)
+        if errors:
+            return flags, {"ok": False, "error": "invalid_arguments", "errors": errors}
+        return flags, None
+
+    def _commit_mdx(self, target: pathlib.Path, mdx: str, overwrite: bool) -> Tuple[Optional[bool], Optional[Dict[str, Any]]]:
+        """Atomically write mdx to target; returns (existed, error). Serialised so the exists check holds."""
+        with self._write_lock:
+            existed = target.exists()
+            if existed and not overwrite:
+                return None, {"ok": False, "error": "already_exists", "file": target.relative_to(self.repo_root).as_posix()}
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write_text_atomic(target, mdx)
+            return existed, None
 
     def _safe_content_path(self, collection: str, slug: str) -> Tuple[Optional[pathlib.Path], Optional[str]]:
         if collection not in ("papers", "journal"):
@@ -1335,9 +1397,12 @@ class PhysProofSiteEngine:
         if err or not target:
             return False, {"ok": False, "error": "invalid_slug", "message": err}
 
-        overwrite = bool(args.get("overwrite", False))
-        dry_run = bool(args.get("dry_run", False))
-        strict_anchors = bool(args.get("strict_anchors", False))
+        flags, flag_err = self._parse_write_flags(args)
+        if flag_err:
+            return False, flag_err
+        overwrite = flags["overwrite"]
+        dry_run = flags["dry_run"]
+        strict_anchors = flags["strict_anchors"]
 
         if target.exists() and not overwrite:
             return False, {"ok": False, "error": "already_exists", "file": target.relative_to(self.repo_root).as_posix()}
@@ -1404,8 +1469,9 @@ class PhysProofSiteEngine:
                 "preview": mdx[:6000],
             }
 
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(mdx, encoding="utf-8")
+        existed, write_err = self._commit_mdx(target, mdx, overwrite)
+        if write_err:
+            return False, write_err
         result = {
             "ok": True,
             "dry_run": False,
@@ -1426,9 +1492,12 @@ class PhysProofSiteEngine:
         if err or not target:
             return False, {"ok": False, "error": "invalid_slug", "message": err}
 
-        overwrite = bool(args.get("overwrite", False))
-        dry_run = bool(args.get("dry_run", False))
-        strict_anchors = bool(args.get("strict_anchors", False))
+        flags, flag_err = self._parse_write_flags(args)
+        if flag_err:
+            return False, flag_err
+        overwrite = flags["overwrite"]
+        dry_run = flags["dry_run"]
+        strict_anchors = flags["strict_anchors"]
 
         if target.exists() and not overwrite:
             return False, {"ok": False, "error": "already_exists", "file": target.relative_to(self.repo_root).as_posix()}
@@ -1491,8 +1560,9 @@ class PhysProofSiteEngine:
                 "preview": mdx[:6000],
             }
 
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(mdx, encoding="utf-8")
+        existed, write_err = self._commit_mdx(target, mdx, overwrite)
+        if write_err:
+            return False, write_err
         result = {
             "ok": True,
             "dry_run": False,
@@ -1860,12 +1930,15 @@ class PhysProofSiteEngine:
                 limit=int(args.get("limit", 20)),
             )
         if name == "site_read_lean_module":
+            full_flag, full_err = parse_bool_arg(args, "full", False)
+            if full_err:
+                return False, {"ok": False, "error": "invalid_arguments", "errors": [full_err]}
             return self.site_read_lean_module(
                 module=str(args.get("module", "")),
                 start_line=args.get("start_line"),
                 end_line=args.get("end_line"),
                 max_lines=int(args.get("max_lines", 250)),
-                full=bool(args.get("full", False)),
+                full=full_flag,
             )
         if name == "site_list_content":
             return self.site_list_content(kind=str(args.get("kind", "all")))
@@ -1879,7 +1952,10 @@ class PhysProofSiteEngine:
         if name == "site_write_journal_chapter":
             return self.site_write_journal_chapter(args)
         if name == "site_validate_content":
-            return self.site_validate_content(check_shards=bool(args.get("check_shards", True)))
+            check_shards, cs_err = parse_bool_arg(args, "check_shards", True)
+            if cs_err:
+                return False, {"ok": False, "error": "invalid_arguments", "errors": [cs_err]}
+            return self.site_validate_content(check_shards=bool(check_shards))
         if name == "site_build":
             return self.site_build(
                 target=str(args.get("target", "build")),
@@ -2894,6 +2970,25 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             _assert(ok_upd and upd["action"] == "updated", "overwrite=true update failed")
             ok_jdup, err_jdup = engine.site_write_journal_chapter(j_args)
             _assert(not ok_jdup and err_jdup["error"] == "already_exists", "existing chapter overwritten without overwrite=true!")
+
+            # Flags are parsed strictly ("false" means false) and files are written atomically with LF endings
+            ok_sf, err_sf = engine.site_write_paper({**paper_args, "overwrite": "false"})
+            _assert(not ok_sf and err_sf["error"] == "already_exists", "overwrite='false' overwrote an existing paper!")
+            ok_bf, err_bf = engine.site_write_paper({**paper_args, "slug": "bad-flag", "dry_run": "yes"})
+            _assert(not ok_bf and err_bf["error"] == "invalid_arguments", "non-boolean dry_run accepted")
+            _assert(not (tmp_root / "src/content/papers/bad-flag.mdx").exists(), "invalid flag still wrote a file")
+            ok_sd, _ = engine.site_write_paper({**paper_args, "slug": "string-dry-run", "dry_run": "true"})
+            _assert(ok_sd and not (tmp_root / "src/content/papers/string-dry-run.mdx").exists(), "dry_run='true' wrote to disk!")
+            ok_su, su = engine.site_write_paper({**paper_args, "overwrite": "true"})
+            _assert(ok_su and su["action"] == "updated", "overwrite='true' update failed")
+            written = (tmp_root / "src/content/papers/selftest-monograph-note.mdx").read_bytes()
+            _assert(b"\r\n" not in written and written.endswith(b"\n"), "MDX not written with LF line endings")
+            leftovers = [p.name for p in (tmp_root / "src/content").rglob("*.tmp")]
+            _assert(not leftovers, f"atomic write left temp files: {leftovers}")
+            ok_cs, err_cs = engine.call_tool("site_validate_content", {"check_shards": "nope"})
+            _assert(not ok_cs and err_cs["error"] == "invalid_arguments", "non-boolean check_shards accepted")
+            ok_fl, fl = engine.call_tool("site_read_lean_module", {"module": "PhysProof.Targets.YangMillsMassGap", "full": "false", "max_lines": 5})
+            _assert(ok_fl and fl["end_line"] - fl["start_line"] + 1 <= 5, "full='false' was treated as true")
 
             # MDX bodies are code: ESM, expressions, unknown tags/attributes and script URLs are rejected
             unsafe_bodies = {
