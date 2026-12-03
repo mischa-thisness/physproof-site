@@ -32,9 +32,11 @@ npm run build
 npm run verify
 ```
 
-To run it before every commit, add a local hook: `printf '#!/bin/sh
-exec npm run -s check:privacy
-' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit` (the privacy scan takes a second; `npm run verify` is the full pre-PR gate).
+To run the privacy scan before every commit, add a local hook (the scan takes a second; `npm run verify` is the full pre-PR gate):
+
+```bash
+printf '#!/bin/sh\nexec npm run -s check:privacy\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+```
 
 ## Authoring or Auditing Content via MCP
 
