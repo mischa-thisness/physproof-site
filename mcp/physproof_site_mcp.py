@@ -957,7 +957,14 @@ class PhysProofSiteEngine:
                     "bytes": p.stat().st_size,
                 }
             )
-        entries.sort(key=lambda e: (e["frontmatter"].get("order", 9999), e["slug"]))
+        # Type-safe key: a quoted, commented or null 'order' must not crash listing; the
+        # validators report it as a schema error instead.
+        def _order_key(e: Dict[str, Any]) -> Tuple[float, str]:
+            o = e["frontmatter"].get("order")
+            ok_num = isinstance(o, (int, float)) and not isinstance(o, bool) and o == o
+            return (o if ok_num else 9999, e["slug"])
+
+        entries.sort(key=_order_key)
         return entries
 
     # ----- Tool 1: site_status -----
@@ -3338,6 +3345,28 @@ def run_self_test(repo_root: pathlib.Path) -> int:
                 "site_validate_content accepted MDX with export/script",
             )
             pi_path.write_bytes(pi_orig)
+
+            # A quoted, commented or null 'order' is reported by the validator instead of crashing every listing tool
+            j1_path = tmp_root / "src" / "content" / "journal" / "01-genesis.mdx"
+            j1_orig = j1_path.read_bytes()
+            for bad_order in (b'order: "3"', b"order: 3 # moved", b"order: null"):
+                pi_path.write_bytes(re.sub(rb"(?m)^order: 3(?=\r?$)", bad_order, pi_orig, count=1))
+                j1_path.write_bytes(re.sub(rb"(?m)^order: 1(?=\r?$)", bad_order, j1_orig, count=1))
+                _assert(bad_order in pi_path.read_bytes() and bad_order in j1_path.read_bytes(), "order fixture not applied")
+                ok_lc, lc_bad = engine.site_list_content("all")
+                _assert(ok_lc and len(lc_bad["papers"]) >= 8, f"site_list_content failed with {bad_order!r}")
+                ok_sc, _ = engine.site_search_corpus("Yang", scope="all", limit=5)
+                _assert(ok_sc, f"site_search_corpus failed with {bad_order!r}")
+                ok_st, _ = engine.site_status()
+                _assert(ok_st, f"site_status failed with {bad_order!r}")
+                _, val_ord = engine.site_validate_content(check_shards=False)
+                msgs = [e["message"] for e in val_ord["errors"] if e["kind"] == "schema"]
+                _assert(
+                    not val_ord["valid"] and any("paper.order" in m for m in msgs) and any("order" in m and "journal" in m.lower() for m in msgs),
+                    f"non-integer order {bad_order!r} not reported: {msgs}",
+                )
+            pi_path.write_bytes(pi_orig)
+            j1_path.write_bytes(j1_orig)
 
             # site_build never runs without an explicit confirm=true, and its subprocesses get a minimal env
             ok_b, b_res = engine.call_tool("site_build", {"target": "build"})
