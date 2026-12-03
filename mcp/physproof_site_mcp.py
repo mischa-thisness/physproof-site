@@ -44,6 +44,7 @@ import difflib
 import hashlib
 import hmac
 import html
+import http.client
 import http.server
 import io
 import json
@@ -53,6 +54,7 @@ import queue
 import re
 import secrets
 import shutil
+import socket
 import socketserver
 import subprocess
 import sys
@@ -3156,7 +3158,9 @@ HEAVY_REQUEST_SLOTS = 2
 
 class ThreadingMCPHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # SO_REUSEADDR on Windows lets a second listener bind the same port and steal requests; there
+    # server_bind sets SO_EXCLUSIVEADDRUSE instead. On POSIX it only allows rebinding over TIME_WAIT.
+    allow_reuse_address = os.name != "nt"
 
     def __init__(
         self,
@@ -3174,8 +3178,17 @@ class ThreadingMCPHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer
         # CPU-heavy REST reads (full validation re-parses ~50 MB of JSON, lean_source scans all chunks)
         # run at most HEAVY_REQUEST_SLOTS at a time; extra callers get 429 instead of queueing threads.
         self.heavy_slots = threading.BoundedSemaphore(HEAVY_REQUEST_SLOTS)
+        bind_host = str(server_address[0]).strip().strip("[]")
+        server_address = (bind_host, int(server_address[1]))
+        # HTTPServer defaults to AF_INET, which cannot bind an IPv6 literal such as ::1.
+        self.address_family = socket.AF_INET6 if ":" in bind_host else socket.AF_INET
         super().__init__(server_address, MCPHTTPRequestHandler)
         self.allowed_hosts = build_allowed_hosts(str(server_address[0]), int(self.server_address[1]))
+
+    def server_bind(self) -> None:
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def enable_tls(self, cert_file: str, key_file: str) -> None:
         """Serve HTTPS. The handshake runs in the per-connection thread (see finish_request), not in accept()."""
@@ -3322,6 +3335,8 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
+            return None, "Invalid Content-Length header."
+        if length < 0:
             return None, "Invalid Content-Length header."
         if length > 4 * 1024 * 1024:
             return None, "Request body exceeds 4 MiB safety cap."
@@ -3471,8 +3486,15 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(415, {"ok": False, "error": "unsupported_media_type", "hint": "Send Content-Type: application/json."})
             return
 
+        if self.headers.get("Transfer-Encoding") is not None:
+            # Only Content-Length bodies are read; an unread chunked body would desynchronise keep-alive.
+            self.close_connection = True
+            self._send_json(411, {"ok": False, "error": "length_required", "hint": "Send the JSON body with a Content-Length header; chunked transfer encoding is not supported."})
+            return
+
         body, err = self._read_json_body()
         if err is not None or body is None:
+            self.close_connection = True
             self._send_json(400, {"ok": False, "error": "invalid_json", "message": err})
             return
 
@@ -3673,7 +3695,8 @@ def serve_stdio(engine: PhysProofSiteEngine) -> int:
 
 def print_client_config(client: str, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> None:
     script_path = str(pathlib.Path(__file__).resolve())
-    http_url = f"http://{host}:{port}/mcp"
+    url_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    http_url = f"http://{url_host}:{port}/mcp"
     # The --http listener always requires a Bearer token; the real value is never printed here.
     auth_headers = {"Authorization": "Bearer <token from PHYSPROOF_SITE_MCP_TOKEN or ~/.config/physproof-site/http-token>"}
     c = client.lower()
@@ -4407,6 +4430,51 @@ def run_self_test(repo_root: pathlib.Path) -> int:
                     415,
                     "text/plain POST",
                 )
+                # Chunked bodies are refused with 411 (only Content-Length bodies are read) and close the connection
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    conn.request(
+                        "POST",
+                        "/mcp",
+                        body=iter([json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode("utf-8")]),
+                        headers={**auth_h, "Content-Type": "application/json", "Transfer-Encoding": "chunked"},
+                        encode_chunked=True,
+                    )
+                    c_resp = conn.getresponse()
+                    _assert(c_resp.status == 411 and json.loads(c_resp.read().decode("utf-8"))["error"] == "length_required", f"chunked POST not refused with 411 (got {c_resp.status})")
+                finally:
+                    conn.close()
+                # A second listener cannot take over a port in use (SO_EXCLUSIVEADDRUSE on Windows)
+                try:
+                    dup = ThreadingMCPHTTPServer(("127.0.0.1", port), engine=engine, token=test_token, base_url="")
+                    dup.server_close()
+                    raise AssertionError("a second HTTP listener bound a port already in use")
+                except OSError:
+                    pass
+                # --host ::1 binds an IPv6 listener (skipped where the machine has no IPv6 loopback)
+                v6 = None
+                try:
+                    v6 = ThreadingMCPHTTPServer(("[::1]", 0), engine=engine, token=test_token, base_url="")
+                except OSError:
+                    pass
+                if v6 is not None:
+                    _assert(v6.address_family == socket.AF_INET6, "IPv6 listener not AF_INET6")
+                    v6_port = v6.server_address[1]
+                    threading.Thread(target=v6.serve_forever, daemon=True).start()
+                    try:
+                        with urllib.request.urlopen(urllib.request.Request(f"http://[::1]:{v6_port}/api/v1/status", headers=auth_h), timeout=5) as resp:
+                            _assert(resp.status == 200, "IPv6 loopback listener did not answer")
+                    finally:
+                        v6.shutdown()
+                        v6.server_close()
+                cfg_out = io.StringIO()
+                prev_stdout = sys.stdout
+                sys.stdout = cfg_out
+                try:
+                    print_client_config("http", host="::1", port=18436)
+                finally:
+                    sys.stdout = prev_stdout
+                _assert(json.loads(cfg_out.getvalue())["mcpServers"]["physproof-site"]["url"] == "http://[::1]:18436/mcp", "IPv6 host not bracketed in --print-config")
                 prev_hosts = os.environ.get("PHYSPROOF_SITE_MCP_ALLOWED_HOSTS")
                 os.environ["PHYSPROOF_SITE_MCP_ALLOWED_HOSTS"] = "devbox.example, [fd00::1]"
                 try:
@@ -4558,6 +4626,7 @@ def main() -> None:
     engine = PhysProofSiteEngine(repo_root=repo_root)
 
     if args.http:
+        args.host = args.host.strip().strip("[]")  # accept --host [::1] as well as --host ::1
         if args.token:
             sys.stderr.write(
                 "WARNING: --token is deprecated: the value is visible to other users in the process list. "
