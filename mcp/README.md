@@ -70,7 +70,7 @@ Generate ready-to-paste configs for any client:
 python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antigravity|codex|vscode]
 ```
 
-*(Set `PHYSPROOF_SITE_MCP_URL=http://127.0.0.1:18436` if you want stdio mode to proxy to a running HTTP instance.)*
+*(Set `PHYSPROOF_SITE_MCP_URL=http://127.0.0.1:18436` if you want stdio mode to proxy to a running HTTP instance. Once it is set, stdio mode never runs a call locally: if the remote is unreachable, times out or fails, the client gets a JSON-RPC `-32000 proxy_unavailable` error for that request. Plain `http://` is only accepted for loopback hosts; use `https://` for anything else.)*
 
 ---
 

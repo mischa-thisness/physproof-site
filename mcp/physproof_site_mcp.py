@@ -3001,10 +3001,66 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
 # Stdio Transport & Optional Remote Proxy
 # ---------------------------------------------------------------------------
 
+# Proxied calls wait long enough for the slowest tool: site_build target "all" runs up to three
+# steps of at most 600 s each. A timeout is reported as an error, never retried locally.
+PROXY_TIMEOUT_SECONDS = 120.0
+PROXY_BUILD_TIMEOUT_SECONDS = 3 * 600.0 + 60.0
+
+
+def _proxy_timeout_for(req: Any) -> float:
+    if isinstance(req, dict) and req.get("method") == "tools/call":
+        params = req.get("params")
+        if isinstance(params, dict) and params.get("name") == "site_build":
+            return PROXY_BUILD_TIMEOUT_SECONDS
+    return PROXY_TIMEOUT_SECONDS
+
+
+def _proxy_error(req: Any, reason: str, message: str) -> Optional[str]:
+    """JSON-RPC -32000 proxy_unavailable for a request; None for notifications (no id, no reply)."""
+    if not isinstance(req, dict) or "id" not in req:
+        return None
+    return json.dumps({
+        "jsonrpc": "2.0",
+        "id": req.get("id"),
+        "error": {"code": -32000, "message": f"proxy_unavailable: {message}", "data": {"error": "proxy_unavailable", "reason": reason}},
+    }, ensure_ascii=False)
+
+
+def check_proxy_url(base_url: str) -> Optional[str]:
+    """Reason the proxy URL may not carry the bearer token, or None. Plain http is only allowed to loopback."""
+    try:
+        parts = urllib.parse.urlsplit(base_url)
+    except ValueError:
+        return "PHYSPROOF_SITE_MCP_URL is not a valid URL"
+    scheme = (parts.scheme or "").lower()
+    if scheme not in ("http", "https") or not parts.hostname:
+        return "PHYSPROOF_SITE_MCP_URL must be an http(s) URL with a host"
+    if scheme == "http" and not is_loopback_host(parts.hostname):
+        return "PHYSPROOF_SITE_MCP_URL uses plain http to a non-loopback host; use https (the bearer token would be sent unencrypted)"
+    return None
+
+
 def proxy_to_http_mcp(raw_line: str) -> Optional[Tuple[int, str]]:
+    """Forward one stdio line to PHYSPROOF_SITE_MCP_URL.
+
+    Returns None only when no proxy URL is configured. Once it is configured, every failure (bad URL,
+    connection error, timeout, non-JSON-RPC HTTP error) becomes a JSON-RPC -32000 proxy_unavailable
+    reply for the request id: the call is never executed a second time against the local checkout.
+    """
     base_url = os.environ.get("PHYSPROOF_SITE_MCP_URL", "").strip().rstrip("/")
     if not base_url:
         return None
+    try:
+        parsed_req: Any = json.loads(raw_line)
+    except Exception:
+        parsed_req = None
+
+    def fail(reason: str, message: str) -> Tuple[int, str]:
+        return 502, _proxy_error(parsed_req, reason, message) or ""
+
+    url_problem = check_proxy_url(base_url)
+    if url_problem:
+        return fail("insecure_or_invalid_url", url_problem)
     token = get_remote_token()
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if token:
@@ -3016,15 +3072,23 @@ def proxy_to_http_mcp(raw_line: str) -> Optional[Tuple[int, str]]:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=30.0) as resp:
+        with urllib.request.urlopen(req, timeout=_proxy_timeout_for(parsed_req)) as resp:
             return resp.status, resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        if exc.code in (400, 401, 403, 503):
-            return exc.code, body
-        return None
-    except Exception:
-        return None
+        try:
+            body = exc.read().decode("utf-8", errors="replace")
+        except Exception:
+            body = ""
+        try:
+            parsed_body = json.loads(body)
+        except Exception:
+            parsed_body = None
+        if isinstance(parsed_body, dict) and parsed_body.get("jsonrpc") == "2.0":
+            return exc.code, body  # the remote answered in JSON-RPC (for example -32700); pass it through
+        detail = parsed_body.get("error") if isinstance(parsed_body, dict) else None
+        return fail(f"http_{exc.code}", f"remote server answered HTTP {exc.code}" + (f" ({detail})" if detail else ""))
+    except Exception as exc:
+        return fail(type(exc).__name__, f"could not reach {base_url}/mcp: {type(exc).__name__}")
 
 
 def serve_stdio(engine: PhysProofSiteEngine) -> int:
@@ -3035,6 +3099,7 @@ def serve_stdio(engine: PhysProofSiteEngine) -> int:
 
         proxied = proxy_to_http_mcp(line)
         if proxied is not None:
+            # A proxy is configured: its answer (or its proxy_unavailable error) is final.
             status, body = proxied
             if status == 202 or not body.strip():
                 continue
@@ -3221,6 +3286,52 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             _assert(out_lines[4]["id"] == 4 and out_lines[4]["result"] == {}, "stdio loop did not survive malformed input")
 
         check("Malformed params/arguments (null, string, list) return JSON-RPC errors; stdio loop survives", t_malformed)
+
+        def t_proxy_fail_closed() -> None:
+            import socket as _socket
+
+            # A loopback port with nothing listening: connection refused, quickly.
+            s = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+            s.bind(("127.0.0.1", 0))
+            dead_port = s.getsockname()[1]
+            s.close()
+            local_calls: List[str] = []
+            orig_call_tool = engine.call_tool
+
+            def _spy(name: str, args: Dict[str, Any]) -> Tuple[bool, Dict[str, Any]]:
+                local_calls.append(name)
+                return orig_call_tool(name, args)
+
+            lines = [
+                json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "site_status", "arguments": {}}}),
+                json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            ]
+            for url, reason in ((f"http://127.0.0.1:{dead_port}", None), ("http://devbox.example:18436", "insecure_or_invalid_url"), ("ftp://127.0.0.1", "insecure_or_invalid_url")):
+                prev_in, prev_out, prev_url = sys.stdin, sys.stdout, os.environ.get("PHYSPROOF_SITE_MCP_URL")
+                os.environ["PHYSPROOF_SITE_MCP_URL"] = url
+                engine.call_tool = _spy  # type: ignore[assignment]
+                sys.stdin, sys.stdout = io.StringIO("\n".join(lines) + "\n"), io.StringIO()
+                try:
+                    serve_stdio(engine)
+                    out_lines = [json.loads(x) for x in sys.stdout.getvalue().splitlines() if x.strip()]
+                finally:
+                    sys.stdin, sys.stdout = prev_in, prev_out
+                    engine.call_tool = orig_call_tool  # type: ignore[assignment]
+                    if prev_url is None:
+                        os.environ.pop("PHYSPROOF_SITE_MCP_URL", None)
+                    else:
+                        os.environ["PHYSPROOF_SITE_MCP_URL"] = prev_url
+                _assert(len(out_lines) == 1, f"{url}: expected one reply (none for the notification), got {len(out_lines)}")
+                err = out_lines[0].get("error") or {}
+                _assert(out_lines[0].get("id") == 7 and err.get("code") == -32000, f"{url}: proxy failure not reported as -32000: {out_lines[0]!r}")
+                _assert(err.get("data", {}).get("error") == "proxy_unavailable", f"{url}: missing proxy_unavailable marker")
+                if reason:
+                    _assert(err["data"]["reason"] == reason, f"{url}: wrong reason {err['data']['reason']!r}")
+            _assert(not local_calls, f"proxy failure fell back to local execution: {local_calls}")
+            _assert(check_proxy_url("https://devbox.example") is None and check_proxy_url("http://[::1]:1") is None, "valid proxy URLs rejected")
+            _assert(_proxy_timeout_for({"method": "tools/call", "params": {"name": "site_build"}}) >= 1800, "site_build proxy timeout too short")
+
+        check("Stdio proxy fails closed (no local fallback) and refuses plain http to remote hosts", t_proxy_fail_closed)
 
         # 2. Tools, Resources, Prompts discovery
         def t_catalogs() -> None:
