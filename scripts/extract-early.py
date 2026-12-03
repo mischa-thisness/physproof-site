@@ -67,6 +67,16 @@ def _load_privacy_scan():
 PRIVACY = _load_privacy_scan()
 
 
+def refuse_leaks(path, txt):
+    """Exit instead of publishing text that the CI privacy scan would reject."""
+    leaks = PRIVACY.find_leaks(txt)
+    if leaks:
+        rel = path.relative_to(SITE).as_posix() if path.is_relative_to(SITE) else path.name
+        for label, sample in leaks[:20]:
+            print(f"ERROR: {rel}: {label}: {sample}", file=sys.stderr)
+        sys.exit(f"Refusing to write {rel}: {len(leaks)} PII/secret match(es). Fix the source or the projection.")
+
+
 def save_json(path, obj, compact=True):
     if compact:
         txt = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
@@ -74,14 +84,16 @@ def save_json(path, obj, compact=True):
         txt = json.dumps(obj, ensure_ascii=False, indent=2)
     # Everything written here is published. Refuse output that the CI privacy scan would
     # reject (e-mails, home paths, private IPs, credential formats) instead of writing it.
-    leaks = PRIVACY.find_leaks(txt)
-    if leaks:
-        rel = path.relative_to(SITE).as_posix() if path.is_relative_to(SITE) else path.name
-        for label, sample in leaks[:20]:
-            print(f"ERROR: {rel}: {label}: {sample}", file=sys.stderr)
-        sys.exit(f"Refusing to write {rel}: {len(leaks)} PII/secret match(es). Fix the source or the projection.")
+    refuse_leaks(path, txt)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(txt, encoding="utf-8")
+
+
+def copy_public_text(src, dst):
+    """shutil.copy2 for verbatim-published text (JSON) files, with the same leak guard as save_json."""
+    refuse_leaks(dst, src.read_text(encoding="utf-8", errors="ignore"))
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
 
 
 def parse_dashboard_header(text):
@@ -291,7 +303,7 @@ def main():
         det_dir.mkdir(parents=True, exist_ok=True)
         for dfile in sorted(ATLAS_SRC.glob(f"detail-{h}-d*.json")):
             shard = dfile.stem.split("-")[-1]  # d0..d12
-            shutil.copy2(dfile, det_dir / shard)
+            copy_public_text(dfile, det_dir / shard)
         # Clean up duplicate gz/json copies inside public/data/atlas so Pages deploys lean
         shutil.rmtree(ATLAS_SRC, ignore_errors=True)
     elif manifest_dst.exists():
@@ -302,7 +314,7 @@ def main():
     # Static /api/unified-validation, /api/state, /api/intelligence, /api/events for Atlas & Argon
     uv_src = EARLY / "dashboard" / "src" / "data" / "unified-validation.json"
     if uv_src.exists():
-        shutil.copy2(uv_src, API_DIR / "unified-validation")
+        copy_public_text(uv_src, API_DIR / "unified-validation")
 
     cur_state = (
         load_json(KV_BACKUP / "current-state.json")
@@ -728,6 +740,16 @@ def self_test():
             else:
                 raise AssertionError(f"save_json wrote leaking output: {bad}")
             assert not out.exists(), bad
+        src = pathlib.Path(tmp) / "src.json"
+        src.write_text(json.dumps({"m": "host 10.0.0." + "9"}), encoding="utf-8")
+        dst = pathlib.Path(tmp) / "copied" / "dst"
+        try:
+            copy_public_text(src, dst)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("copy_public_text copied leaking output")
+        assert not dst.exists()
     print("extract-early self-test PASSED (allowlist projection, leak guard).")
 
 
