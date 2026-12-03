@@ -2590,6 +2590,9 @@ def handle_rpc(engine: PhysProofSiteEngine, req: Dict[str, Any]) -> Tuple[int, O
 
 def dispatch_rpc(engine: PhysProofSiteEngine, req: Any) -> Tuple[int, Optional[Dict[str, Any]]]:
     """handle_rpc that never raises: an unexpected exception becomes JSON-RPC -32603 for that request only."""
+    if not isinstance(req, dict):
+        # A JSON array (batch), string or number is not a request object: JSON-RPC -32600 with id null.
+        return 200, {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request: expected a JSON object."}}
     try:
         return handle_rpc(engine, req)
     except Exception as exc:
@@ -2799,6 +2802,7 @@ class ThreadingMCPHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(certfile=cert_file, keyfile=key_file)
         self.socket = ctx.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
+        self.tls_enabled = True
 
     def finish_request(self, request: Any, client_address: Any) -> None:
         if hasattr(request, "do_handshake"):
@@ -2891,7 +2895,8 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         # 1. DNS-rebinding defense: the Host header must name this listener (loopback, bind host or allowlist)
         host = (self.headers.get("Host") or "").strip().lower()
         allowed = getattr(self.server, "allowed_hosts", set())
-        if not host or _host_entry(host, 80) not in allowed:
+        default_port = 443 if getattr(self.server, "tls_enabled", False) else 80  # a Host without a port means the scheme default
+        if not host or _host_entry(host, default_port) not in allowed:
             self._send_json(421, {"ok": False, "error": "invalid_host", "hint": "Set PHYSPROOF_SITE_MCP_ALLOWED_HOSTS to add host names."})
             return False
 
@@ -3108,7 +3113,8 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if path == "/api/v1/build":
             ok, payload = engine.call_tool("site_build", body)
-            status = 200 if ok else (400 if payload.get("error") in ("confirmation_required", "invalid_target", "invalid_arguments") else 500)
+            refused = ("confirmation_required", "invalid_target", "invalid_arguments", "pipelines_disabled")
+            status = 200 if ok else (400 if payload.get("error") in refused else 500)
             self._send_json(status, payload)
             return
 
@@ -3352,6 +3358,9 @@ def run_self_test(repo_root: pathlib.Path) -> int:
 
             for bad in (["site_status"], "site_status", 7):
                 _assert(rpc("tools/call", bad)["error"]["code"] == -32602, f"non-object params {bad!r} not rejected")
+            for bad_req in ([{"jsonrpc": "2.0", "id": 1, "method": "ping"}], "ping", 7):
+                st_r, r_r = dispatch_rpc(engine, bad_req)
+                _assert(r_r is not None and r_r["error"]["code"] == -32600 and r_r["id"] is None, f"non-object request {bad_req!r} not rejected")
             for bad_args in (["x"], "limit=3", 3):
                 r = rpc("tools/call", {"name": "site_search_corpus", "arguments": bad_args})
                 _assert(r["error"]["code"] == -32602, f"non-object arguments {bad_args!r} not rejected")
