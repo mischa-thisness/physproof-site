@@ -369,6 +369,20 @@ def parse_int_arg(args: Dict[str, Any], key: str, default: Optional[int]) -> Tup
     return None, f"'{key}' must be an integer, got {val!r}."
 
 
+def audit_log(event: str, **fields: Any) -> None:
+    """Write one structured JSON audit line to stderr for every content write and build.
+
+    stderr is safe in every transport (stdio MCP keeps stdout for JSON-RPC), so operators get a
+    durable record of what an agent changed even though the SSE broker is in-memory only.
+    """
+    record = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "event": event, **fields}
+    try:
+        sys.stderr.write(f"[{SERVER_NAME}] audit {json.dumps(record, sort_keys=True, default=str)}\n")
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+
+
 def write_text_atomic(target: pathlib.Path, text: str) -> None:
     """Write UTF-8 text with LF line endings to a temp file beside target, then os.replace() it in."""
     fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
@@ -1124,10 +1138,28 @@ class PhysProofSiteEngine:
         """Atomically write mdx to target; returns (existed, error). Serialised so the exists check holds."""
         with self._write_lock:
             existed = target.exists()
+            rel = target.relative_to(self.repo_root).as_posix()
             if existed and not overwrite:
-                return None, {"ok": False, "error": "already_exists", "file": target.relative_to(self.repo_root).as_posix()}
+                return None, {"ok": False, "error": "already_exists", "file": rel}
+            sha_before: Optional[str] = None
+            if existed:
+                try:
+                    sha_before = hashlib.sha256(target.read_bytes()).hexdigest()
+                except OSError:
+                    sha_before = None
             target.parent.mkdir(parents=True, exist_ok=True)
             write_text_atomic(target, mdx)
+            written = target.read_bytes()
+            audit_log(
+                "content_write",
+                collection=target.parent.name,
+                slug=target.stem,
+                file=rel,
+                action="updated" if existed else "created",
+                bytes=len(written),
+                sha256_before=sha_before,
+                sha256_after=hashlib.sha256(written).hexdigest(),
+            )
             return existed, None
 
     def _safe_content_path(self, collection: str, slug: str) -> Tuple[Optional[pathlib.Path], Optional[str]]:
@@ -2190,6 +2222,13 @@ class PhysProofSiteEngine:
             "steps": step_results,
         }
         self.broker.publish("build_finished", {"target": tgt, "ok": all_ok, "duration_seconds": total_dt})
+        audit_log(
+            "build",
+            target=tgt,
+            ok=all_ok,
+            duration_seconds=total_dt,
+            steps=[{"step": s.get("step"), "exit_code": s.get("exit_code")} for s in step_results],
+        )
         return all_ok, payload
 
     # ----- Resource Reader -----
@@ -3786,8 +3825,26 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             _assert(not (tmp_root / "src/content/papers/bad-flag.mdx").exists(), "invalid flag still wrote a file")
             ok_sd, _ = engine.site_write_paper({**paper_args, "slug": "string-dry-run", "dry_run": "true"})
             _assert(ok_sd and not (tmp_root / "src/content/papers/string-dry-run.mdx").exists(), "dry_run='true' wrote to disk!")
-            ok_su, su = engine.site_write_paper({**paper_args, "overwrite": "true"})
+            audit_buf = io.StringIO()
+            real_stderr = sys.stderr
+            sys.stderr = audit_buf
+            try:
+                ok_su, su = engine.site_write_paper({**paper_args, "overwrite": "true"})
+            finally:
+                sys.stderr = real_stderr
             _assert(ok_su and su["action"] == "updated", "overwrite='true' update failed")
+            audit_lines = [ln for ln in audit_buf.getvalue().splitlines() if f"[{SERVER_NAME}] audit " in ln]
+            _assert(len(audit_lines) == 1, f"expected one audit line per write, got {audit_lines!r}")
+            audit_rec = json.loads(audit_lines[0].split(" audit ", 1)[1])
+            _assert(
+                audit_rec["event"] == "content_write"
+                and audit_rec["collection"] == "papers"
+                and audit_rec["action"] == "updated"
+                and audit_rec["sha256_before"]
+                and len(audit_rec["sha256_after"]) == 64
+                and audit_rec["bytes"] > 0,
+                f"audit record incomplete: {audit_rec!r}",
+            )
             written = (tmp_root / "src/content/papers/selftest-monograph-note.mdx").read_bytes()
             _assert(b"\r\n" not in written and written.endswith(b"\n"), "MDX not written with LF line endings")
             leftovers = [p.name for p in (tmp_root / "src/content").rglob("*.tmp")]
