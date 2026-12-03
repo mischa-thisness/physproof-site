@@ -82,10 +82,10 @@ python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antig
 | `site_read_lean_module` | Yes | Fetch full or line-sliced Lean 4 source code + import/audit metadata directly from the 32 sharded `public/data/lean-chunks/*.json` files |
 | `site_list_content` | Yes | List all Flagship Papers, Era Journal chapters, Legacy Archive manifests, and all static + dynamic Astro routes |
 | `site_read_content` | Yes | Read parsed YAML frontmatter, raw MDX body, heading outline, and Lean anchor links for any paper or journal chapter |
-| `site_write_paper` | No | Create or update a Flagship MDX paper in `src/content/papers/` with Zod-matching frontmatter validation, honest-debt consistency rules, KaTeX check, path-traversal guard, and `dry_run` preview |
-| `site_write_journal_chapter` | No | Create or update an Era Journal MDX chapter in `src/content/journal/` with strict schema validation, KaTeX check, and `dry_run` preview |
+| `site_write_paper` | No | Create or update a Flagship MDX paper in `src/content/papers/` with Zod-matching frontmatter validation, honest-debt consistency rules, KaTeX check, MDX code filter, path-traversal guard, and `dry_run` preview (replacing an existing slug needs `overwrite: true`) |
+| `site_write_journal_chapter` | No | Create or update an Era Journal MDX chapter in `src/content/journal/` with strict schema validation, KaTeX check, MDX code filter, and `dry_run` preview (replacing an existing slug needs `overwrite: true`) |
 | `site_validate_content` | Yes | Audit all MDX schemas, honest-debt consistency (verdict vs. `debtSummary`, anchor module verdicts, archive manifest), internal & Lean `/explore?module=...&line=...` links, line bounds, KaTeX delimiter balance, and all 32+ JSON data shards |
-| `site_build` | No | Execute `npm run build` (or optional `extract` / `visualizers` / `all`) with structured exit code, duration, stdout/stderr tails, and SSE events |
+| `site_build` | No | Execute `npm run build` (or optional `extract` / `visualizers` / `all`) with structured exit code, duration, stdout/stderr tails, and SSE events; refuses to run without `confirm: true` |
 
 ### 4 Live Resources (`resources/read`)
 
@@ -132,7 +132,10 @@ curl -N http://127.0.0.1:18436/api/v1/events
 - **Browser CSRF / DNS-Rebinding Protection:** Every HTTP endpoint rejects requests containing an `Origin:` header with `403 browser_origin_forbidden` and returns `Cache-Control: no-store`.
 - **Constant-Time Bearer Auth:** Optional `Authorization: Bearer <token>` verified with `hmac.compare_digest` (configurable via `PHYSPROOF_SITE_MCP_TOKEN`, `--token`, or `~/.config/physproof-site/config.json` -> `agent_remote_token`).
 - **Master Kill Switch:** Set `PHYSPROOF_SITE_MCP_ENABLED=false` (or `"agent_mcp_enabled": false` in `~/.config/physproof-site/config.json`) to disable all endpoints (`503 mcp_disabled`).
+- **Write + Build Is Code Execution:** MDX `import`/`export` and `{...}` expressions run in Node during `astro build`, and raw HTML ships to visitors. Treat anyone who can call the write tools plus `site_build` as able to run code as you; never expose the server to untrusted callers.
 - **Strict Path Sandbox:** Write tools enforce slug regex `^[a-z0-9][a-z0-9-]{0,80}$` and verify resolved target paths remain strictly inside `src/content/papers/` or `src/content/journal/`.
+- **MDX Body Filter:** Bodies may contain Markdown and KaTeX only: no `import`/`export`, no `{...}` outside `$...$` / `$$...$$` math (write literal braces as `&#123;` / `&#125;`), only allowlisted tags (`div`, `span`, `p`, `em`, `strong`, `b`, `i`, `code`, `sub`, `sup`, `small`, `br`, `blockquote`, `ul`, `ol`, `li`) with at most `class="..."`, and only relative, `http`, `https` or `mailto` links. `site_validate_content` reports violations in existing files as `unsafe_mdx`.
+- **No Silent Overwrites & Gated Build:** `overwrite` defaults to `false`, and `site_build` requires `confirm: true`. Write tools and `site_build` carry `destructiveHint: true` / `idempotentHint: false` annotations so clients ask before calling them. Build subprocesses receive a minimal environment, not the server's secrets.
 - **Isolated Self-Test (Zero Repo Mutation):**
 
 ```bash

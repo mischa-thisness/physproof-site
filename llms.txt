@@ -49,10 +49,10 @@
 - `site_read_lean_module` (read-only): Read full or line-sliced Lean 4 module source & import/audit metadata from `public/data/lean-chunks/*.json`
 - `site_list_content` (read-only): List all Flagship Papers, Era Journal chapters, Legacy Archive papers, and Astro routes
 - `site_read_content` (read-only): Read parsed YAML frontmatter, MDX body, headings, and Lean links of any paper or era chapter
-- `site_write_paper` (write): Create or update a Flagship MDX paper in `src/content/papers/` with Zod-matching validation, KaTeX check, path sandbox, and `dry_run` preview
-- `site_write_journal_chapter` (write): Create or update an Era Journal MDX chapter in `src/content/journal/` with schema validation and `dry_run` preview
+- `site_write_paper` (write): Create or update a Flagship MDX paper in `src/content/papers/` with Zod-matching validation, KaTeX check, MDX code filter, path sandbox, and `dry_run` preview (updates need `overwrite: true`)
+- `site_write_journal_chapter` (write): Create or update an Era Journal MDX chapter in `src/content/journal/` with schema validation, MDX code filter, and `dry_run` preview (updates need `overwrite: true`)
 - `site_validate_content` (read-only): Audit all MDX schemas, internal & Lean anchor links, line bounds, KaTeX delimiter balance, and all 32+ JSON data shards
-- `site_build` (write/action): Execute `npm run build` (or `extract` / `visualizers` / `all`) with structured exit code and log output
+- `site_build` (write/action): Execute `npm run build` (or `extract` / `visualizers` / `all`) with structured exit code and log output; requires `confirm: true`
 
 ## MCP Resources (4) & Prompts (3)
 

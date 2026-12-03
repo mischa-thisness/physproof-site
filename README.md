@@ -94,10 +94,10 @@ python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antig
 | `site_read_lean_module` | Yes | Fetch full or line-sliced Lean 4 source & import/audit metadata from `public/data/lean-chunks/*.json` |
 | `site_list_content` | Yes | List all Flagship Papers, Era Journal chapters, 30 Archive manuscripts, and all Astro routes |
 | `site_read_content` | Yes | Read parsed YAML frontmatter, MDX body, heading outline, and Lean anchor links |
-| `site_write_paper` | No | Create or update a Flagship MDX paper (`src/content/papers/`) with schema validation, KaTeX check & `dry_run` |
-| `site_write_journal_chapter` | No | Create or update an Era Journal MDX chapter (`src/content/journal/`) with schema validation & `dry_run` |
+| `site_write_paper` | No | Create or update a Flagship MDX paper (`src/content/papers/`) with schema validation, KaTeX check, MDX code filter & `dry_run` (updates need `overwrite: true`) |
+| `site_write_journal_chapter` | No | Create or update an Era Journal MDX chapter (`src/content/journal/`) with schema validation, MDX code filter & `dry_run` (updates need `overwrite: true`) |
 | `site_validate_content` | Yes | Validate all MDX frontmatter, honest-debt consistency (verdict vs. debt counts), internal & Lean links, line bounds, KaTeX math balance, and 32+ JSON shards |
-| `site_build` | No | Execute `npm run build` (or `extract` / `visualizers` / `all`) with structured exit code & logs |
+| `site_build` | No | Execute `npm run build` (or `extract` / `visualizers` / `all`) with structured exit code & logs; requires `confirm: true` |
 
 - **4 Live Resources (`resources/read`):** `physproof-site://status`, `physproof-site://ledger`, `physproof-site://papers`, `physproof-site://journal`.
 - **3 Built-In Prompts (`prompts/get`):** `draft-flagship-paper`, `audit-monograph-honesty`, `explore-lean-corpus`.
@@ -106,9 +106,9 @@ python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antig
 
 - **Verify Honest-Count claims against static Lean 4 shards (Read):** *"Cross-check our Yang–Mills flagship paper's line citations against `PhysProof.Targets.YangMillsMassGap` and verify the exact epistemic breakdown in the Honest Ledger."* → calls `site_read_content`, `site_read_lean_module`, and `site_ledger(section="epistemic")`.
 - **Search across 1,367 Lean modules & 987 session logs (Read):** *"Find every session log and Lean declaration mentioning Strong Subadditivity or proof indigestion across the archive."* → calls `site_search_corpus`.
-- **Author or revise a Flagship Paper with schema preview (Write + Guardrail):** *"Draft an updated MDX paper with KaTeX equations and Honest Debt Manifest, preview it with `dry_run: true`, then write it once Zod frontmatter and math balance pass."* → calls `site_write_paper(dry_run=true)` → `site_write_paper(dry_run=false)` (strict slug & content-directory sandbox prevents escaping `src/content/papers/`).
+- **Author or revise a Flagship Paper with schema preview (Write + Guardrail):** *"Draft an updated MDX paper with KaTeX equations and Honest Debt Manifest, preview it with `dry_run: true`, then write it once Zod frontmatter and math balance pass."* → calls `site_write_paper(dry_run=true)` → `site_write_paper(dry_run=false)` (strict slug & content-directory sandbox prevents escaping `src/content/papers/`; the body filter rejects MDX `import`/`export`, `{expressions}` and non-allowlisted tags).
 - **Publish an Era Journal chapter (Write):** *"Add a new Era Journal dispatch summarizing sessions 1050–1062 and link the corresponding Lean source anchors."* → calls `site_write_journal_chapter`.
-- **Audit every link, KaTeX block & shard, then build `dist/` (Read + Write):** *"Validate all 18 MDX files, internal links, line bounds, and 32 Lean JSON chunks, then run a clean production `npm run build`."* → calls `site_validate_content` followed by `site_build`.
+- **Audit every link, KaTeX block & shard, then build `dist/` (Read + Write):** *"Validate all 18 MDX files, internal links, line bounds, and 32 Lean JSON chunks, then run a clean production `npm run build`."* → calls `site_validate_content` followed by `site_build(confirm=true)` once you approve.
 
 ### Local REST API v1, OpenAPI 3.1 & Real-Time SSE
 

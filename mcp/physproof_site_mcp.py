@@ -39,6 +39,7 @@ import collections
 import datetime
 import difflib
 import hmac
+import html
 import http.server
 import json
 import os
@@ -164,6 +165,25 @@ def detect_repo_root(override: Optional[str] = None) -> pathlib.Path:
     if env_dir:
         return pathlib.Path(env_dir).expanduser().resolve()
     return pathlib.Path(__file__).resolve().parent.parent
+
+
+# Only these variables reach site_build subprocesses: enough for node/npm/python to start on
+# macOS, Linux and Windows, plus the pipeline path overrides. Tokens, cloud credentials and
+# NODE_OPTIONS-style injection hooks in the server's environment are not passed on.
+BUILD_ENV_ALLOWLIST = frozenset(
+    {
+        "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TEMP", "TMP",
+        "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR",
+        "COMSPEC", "PATHEXT", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "NUMBER_OF_PROCESSORS",
+        "PHYSPROOF_EARLY_DIR", "PHYSPROOF_KV_BACKUP_DIR",
+    }
+)
+
+
+def build_subprocess_env(repo_root: pathlib.Path) -> Dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k.upper() in BUILD_ENV_ALLOWLIST}
+    env["PHYSPROOF_SITE_DIR"] = str(repo_root)
+    return env
 
 
 # ---------------------------------------------------------------------------
@@ -519,6 +539,187 @@ def check_katex_balance(body: str) -> List[str]:
     inline_count = no_display.count("$")
     if inline_count % 2 != 0:
         issues.append(f"Unbalanced KaTeX inline math delimiters '$' (count={inline_count}).")
+    return issues
+
+
+# ---------------------------------------------------------------------------
+# MDX Body Safety (MDX is code: ESM and {expressions} run in Node during `astro build`,
+# and raw tags are emitted verbatim into the static HTML)
+# ---------------------------------------------------------------------------
+
+MDX_ALLOWED_TAGS = frozenset(
+    {"b", "blockquote", "br", "code", "div", "em", "i", "li", "ol", "p", "small", "span", "strong", "sub", "sup", "ul"}
+)
+MDX_ALLOWED_URL_SCHEMES = frozenset({"http", "https", "mailto"})
+_MDX_ESM_RE = re.compile(r"^[ \t]*(?:import|export)\b", re.M)
+_MDX_TAG_RE = re.compile(r'<(/?)([a-z][a-z0-9]*)((?:[ \t]+class="[A-Za-z0-9 _-]*")?)[ \t]*(/?)>')
+_MDX_SCRIPT_URL_RE = re.compile(r"(?:java|vb)script\s*:", re.I)
+_MDX_LINK_DEST_RE = re.compile(r"\]\([ \t]*(<[^>\n]*>|[^)\s]*)")
+_MDX_LINK_DEF_RE = re.compile(r"^ {0,3}\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|\S+)", re.M)
+_MDX_DISPLAY_OPEN_RE = re.compile(r"\$\$[ \t]*")
+_MDX_DISPLAY_CLOSE_RE = re.compile(r" {0,3}\${2,}[ \t]*")
+_MDX_MATH_UNSAFE_RE = re.compile(r"[`$]|~~~|<[A-Za-z$_/!]")
+_MDX_UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
+_MDX_TABLE_DELIM_RE = re.compile(r"[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*")
+_MDX_MATH_PREFIX_CHARS = frozenset("([*_~")
+
+
+def _mdx_math_spans(body: str) -> List[Tuple[int, int]]:
+    """Return [start, end) spans of `body` that remark-math will certainly parse as KaTeX math.
+
+    Deliberately conservative: a span is reported only when no reading of the surrounding
+    Markdown could make its text something other than math (code, link destination or title,
+    autolink, JSX tag, table cell boundary, paragraph break). Everything outside the reported
+    spans is checked as ordinary MDX by check_mdx_body_safety.
+    """
+    spans: List[Tuple[int, int]] = []
+    lines = body.split("\n")
+    offsets: List[int] = []
+    pos = 0
+    for ln in lines:
+        offsets.append(pos)
+        pos += len(ln) + 1
+    in_display = [False] * len(lines)
+
+    # Lines of any block that could be a GFM table: an unescaped `|` there splits cells
+    # before math is parsed, so inline math on those lines must not contain one.
+    in_table = [False] * len(lines)
+    b = 0
+    while b < len(lines):
+        if not lines[b].strip():
+            b += 1
+            continue
+        e = b
+        while e < len(lines) and lines[e].strip():
+            e += 1
+        if any(_MDX_TABLE_DELIM_RE.fullmatch(lines[x]) for x in range(b, e)):
+            for x in range(b, e):
+                in_table[x] = True
+        b = e
+
+    # Display math blocks: a bare `$$` line after a blank line (so it always opens a math flow),
+    # closed by a `$$` line, with no blank line, fence, backtick or tag-like text in between.
+    i = 0
+    while i < len(lines):
+        if _MDX_DISPLAY_OPEN_RE.fullmatch(lines[i]) and (i == 0 or not lines[i - 1].strip()):
+            j = i + 1
+            while j < len(lines) and not _MDX_DISPLAY_CLOSE_RE.fullmatch(lines[j]):
+                j += 1
+            content = lines[i + 1 : j]
+            if j < len(lines) and content and all(l.strip() and not _MDX_MATH_UNSAFE_RE.search(l) for l in content):
+                spans.append((offsets[i], offsets[j] + len(lines[j])))
+                for k in range(i, j + 1):
+                    in_display[k] = True
+                i = j + 1
+                continue
+        i += 1
+
+    # Inline math on one line: pair `$` runs the way micromark does (an opener closes at the
+    # next run of the same length) and keep a pair only when its context is unambiguous.
+    for li, line in enumerate(lines):
+        if in_display[li] or "$" not in line:
+            continue
+        runs: List[Tuple[int, int]] = []
+        k = 0
+        while k < len(line):
+            if line[k] != "$":
+                k += 1
+                continue
+            bs = 0
+            m = k - 1
+            while m >= 0 and line[m] == "\\":
+                bs += 1
+                m -= 1
+            start = k
+            while k < len(line) and line[k] == "$":
+                k += 1
+            if bs % 2 == 1:
+                start += 1  # the first `$` is backslash-escaped
+            if start < k:
+                runs.append((start, k))
+        r = 0
+        while r < len(runs):
+            o_start, o_end = runs[r]
+            width = o_end - o_start
+            close = next((c for c in range(r + 1, len(runs)) if runs[c][1] - runs[c][0] == width), None)
+            if close is None:
+                r += 1
+                continue
+            c_start, c_end = runs[close]
+            content = line[o_end:c_start]
+            prefix_start = o_start
+            while prefix_start > 0 and not line[prefix_start - 1].isspace():
+                prefix_start -= 1
+            prefix = line[prefix_start:o_start]
+            safe = (
+                close == r + 1
+                and content.strip() != ""
+                and not _MDX_MATH_UNSAFE_RE.search(content)
+                and not (in_table[li] and _MDX_UNESCAPED_PIPE_RE.search(content))
+                and all(ch in _MDX_MATH_PREFIX_CHARS for ch in prefix)
+                and not ("(" in prefix and ")" in content)
+            )
+            if safe:
+                spans.append((offsets[li] + o_start, offsets[li] + c_end))
+            r = close + 1
+    spans.sort()
+    return spans
+
+
+def _mdx_url_scheme_ok(raw: str) -> bool:
+    dest = raw[1:-1] if raw.startswith("<") and raw.endswith(">") else raw
+    dest = html.unescape(re.sub(r"\\(.)", r"\1", dest))
+    dest = re.sub(r"[\x00-\x20\x7f]", "", dest).lower()
+    m = re.match(r"([a-z][a-z0-9+.-]*):", dest)
+    return m is None or m.group(1) in MDX_ALLOWED_URL_SCHEMES
+
+
+def check_mdx_body_safety(body: str) -> List[str]:
+    """Reject MDX bodies that could run code during `astro build` or inject script into pages.
+
+    Allowed: Markdown, KaTeX math, and the tags in MDX_ALLOWED_TAGS with at most a plain
+    class="..." attribute. Rejected: ESM import/export, {expressions} outside math, any other
+    tag, attribute or JSX component, raw '<' outside math, and non-http(s)/mailto link schemes.
+    """
+    issues: List[str] = []
+    text = body.replace("\r\n", "\n")
+    for m in _MDX_ESM_RE.finditer(text):
+        line_no = text.count("\n", 0, m.start()) + 1
+        issues.append(f"MDX import/export statements are not allowed (line {line_no}).")
+    if _MDX_SCRIPT_URL_RE.search(text):
+        issues.append("Script URLs (javascript:/vbscript:) are not allowed.")
+    for m in list(_MDX_LINK_DEST_RE.finditer(text)) + list(_MDX_LINK_DEF_RE.finditer(text)):
+        if not _mdx_url_scheme_ok(m.group(1)):
+            issues.append(
+                f"Link destination {m.group(1)[:80]!r} uses a disallowed URL scheme (allowed: relative, http, https, mailto)."
+            )
+
+    masked = list(text)
+    for s, e in _mdx_math_spans(text):
+        for p in range(s, e):
+            if masked[p] != "\n":
+                masked[p] = " "
+    masked_text = "".join(masked)
+
+    brace_lines = sorted({masked_text.count("\n", 0, m.start()) + 1 for m in re.finditer(r"[{}]", masked_text)})
+    if brace_lines:
+        issues.append(
+            "Curly braces outside $...$ / $$...$$ math are MDX expressions and are not allowed "
+            f"(line {', '.join(map(str, brace_lines[:10]))}); write a literal brace as &#123; or &#125;."
+        )
+    for m in re.finditer(r"<", masked_text):
+        line_no = masked_text.count("\n", 0, m.start()) + 1
+        tm = _MDX_TAG_RE.match(text, m.start())
+        if not tm:
+            issues.append(
+                f"Raw '<' outside math must start an allowed HTML tag (line {line_no}); write a literal '<' as &lt;."
+            )
+        elif tm.group(2) not in MDX_ALLOWED_TAGS:
+            issues.append(
+                f"HTML/JSX tag <{tm.group(2)}> is not allowed (line {line_no}); allowed tags: {', '.join(sorted(MDX_ALLOWED_TAGS))}."
+            )
+        elif tm.group(1) and (tm.group(3) or tm.group(4)):
+            issues.append(f"Malformed closing tag </{tm.group(2)}> (line {line_no}).")
     return issues
 
 
@@ -1134,7 +1335,7 @@ class PhysProofSiteEngine:
         if err or not target:
             return False, {"ok": False, "error": "invalid_slug", "message": err}
 
-        overwrite = bool(args.get("overwrite", True))
+        overwrite = bool(args.get("overwrite", False))
         dry_run = bool(args.get("dry_run", False))
         strict_anchors = bool(args.get("strict_anchors", False))
 
@@ -1162,6 +1363,7 @@ class PhysProofSiteEngine:
         if not body.strip():
             errors.append("paper.body must be non-empty MDX prose.")
         errors.extend(check_katex_balance(body))
+        errors.extend(check_mdx_body_safety(body))
 
         warnings: List[str] = []
         path_shards = self._load_path_shards()
@@ -1224,7 +1426,7 @@ class PhysProofSiteEngine:
         if err or not target:
             return False, {"ok": False, "error": "invalid_slug", "message": err}
 
-        overwrite = bool(args.get("overwrite", True))
+        overwrite = bool(args.get("overwrite", False))
         dry_run = bool(args.get("dry_run", False))
         strict_anchors = bool(args.get("strict_anchors", False))
 
@@ -1250,6 +1452,7 @@ class PhysProofSiteEngine:
         if not body.strip():
             errors.append("journal.body must be non-empty MDX prose.")
         errors.extend(check_katex_balance(body))
+        errors.extend(check_mdx_body_safety(body))
 
         warnings: List[str] = []
         path_shards = self._load_path_shards()
@@ -1365,6 +1568,8 @@ class PhysProofSiteEngine:
             raw_body = parse_frontmatter((self.repo_root / f_rel).read_text(encoding="utf-8", errors="replace"))[1]
             for ke in check_katex_balance(raw_body):
                 errors.append({"file": f_rel, "kind": "katex_balance", "message": ke})
+            for se in check_mdx_body_safety(raw_body):
+                errors.append({"file": f_rel, "kind": "unsafe_mdx", "message": se})
             self._check_internal_links(f_rel, raw_body, paper_slugs, journal_slugs, path_shards, _lean_line_count, errors, warnings)
 
         # Validate journal chapters
@@ -1388,6 +1593,8 @@ class PhysProofSiteEngine:
             raw_body = parse_frontmatter((self.repo_root / f_rel).read_text(encoding="utf-8", errors="replace"))[1]
             for ke in check_katex_balance(raw_body):
                 errors.append({"file": f_rel, "kind": "katex_balance", "message": ke})
+            for se in check_mdx_body_safety(raw_body):
+                errors.append({"file": f_rel, "kind": "unsafe_mdx", "message": se})
             self._check_internal_links(f_rel, raw_body, paper_slugs, journal_slugs, path_shards, _lean_line_count, errors, warnings)
 
         # Validate JSON data shards & static API artifacts
@@ -1483,10 +1690,19 @@ class PhysProofSiteEngine:
                 warnings.append({"file": f_rel, "kind": "unrecognized_route", "message": f"Unrecognized internal route: {url}"})
 
     # ----- Tool 10: site_build -----
-    def site_build(self, target: str = "build", timeout_seconds: int = 180) -> Tuple[bool, Dict[str, Any]]:
+    def site_build(self, target: str = "build", timeout_seconds: int = 180, confirm: bool = False) -> Tuple[bool, Dict[str, Any]]:
         tgt = str(target or "build").strip().lower()
         if tgt not in ("build", "extract", "visualizers", "all"):
             return False, {"ok": False, "error": "invalid_target", "valid": ["build", "extract", "visualizers", "all"]}
+        if confirm is not True:
+            # Building compiles every MDX file and runs project scripts as the current user.
+            return False, {
+                "ok": False,
+                "error": "confirmation_required",
+                "target": tgt,
+                "message": "site_build runs project code (npm/node/python) as the current user. "
+                "Get the user's approval, then call again with confirm: true.",
+            }
         timeout = max(10, min(600, int(timeout_seconds or 180)))
 
         npm_bin = "npm.cmd" if os.name == "nt" else "npm"
@@ -1529,7 +1745,7 @@ class PhysProofSiteEngine:
                     encoding="utf-8",
                     errors="replace",
                     timeout=timeout,
-                    env={**os.environ, "PHYSPROOF_SITE_DIR": str(self.repo_root)},
+                    env=build_subprocess_env(self.repo_root),
                 )
                 dt = round(time.monotonic() - st, 2)
                 step_ok = proc.returncode == 0
@@ -1594,7 +1810,7 @@ class PhysProofSiteEngine:
                 "1. Call `site_ledger` and `site_search_corpus` to gather exact verified module/axiom/sorry metrics.\n"
                 "2. Inspect every cited Lean 4 anchor module using `site_read_lean_module` so line numbers and theorem names match the exact static snapshot.\n"
                 "3. Disclose every axiom, open sorry, permanent admission, and negative control with zero overclaiming.\n"
-                "4. Preview the MDX output with `site_write_paper(..., dry_run=true)` first, verify KaTeX math balance, then write and run `site_validate_content` + `site_build`."
+                "4. Preview the MDX output with `site_write_paper(..., dry_run=true)` first, verify KaTeX math balance, then write and run `site_validate_content`. Ask the user before running `site_build(confirm=true)`."
             )
             return True, {
                 "description": "Draft a schema-validated, honest-count Flagship Paper MDX monograph.",
@@ -1668,6 +1884,7 @@ class PhysProofSiteEngine:
             return self.site_build(
                 target=str(args.get("target", "build")),
                 timeout_seconds=int(args.get("timeout_seconds", 180)),
+                confirm=args.get("confirm") is True,
             )
         return False, {"ok": False, "error": "unknown_tool", "tool": name}
 
@@ -1831,9 +2048,9 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                 "required": ["anchors", "closure", "axioms", "sorrys"],
             },
             "tags": {"type": "array", "items": {"type": "string"}},
-            "body": {"type": "string", "description": "MDX monograph body with optional KaTeX math."},
+            "body": {"type": "string", "description": "Markdown body with optional KaTeX math. MDX code is rejected: no import/export, no {expressions} outside math, only plain tags (div, span, p, em, strong, code, ...) with at most a class attribute; write literal braces as &#123; / &#125;."},
             "dry_run": {"type": "boolean", "description": "Preview generated MDX and diff without writing to disk (default: false)."},
-            "overwrite": {"type": "boolean", "description": "Allow updating an existing slug (default: true)."},
+            "overwrite": {"type": "boolean", "description": "Allow replacing an existing slug (default: false)."},
             "strict_anchors": {"type": "boolean", "description": "Fail if any anchorModules[].file is absent from static Lean shards (default: false)."},
         },
         required=[
@@ -1841,7 +2058,8 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             "legacySlug", "epistemicVerdict", "verdictLabel", "anchorModules", "debtSummary", "tags", "body",
         ],
         read_only=False,
-        idempotent=True,
+        destructive=True,
+        idempotent=False,
     ),
     _tool_spec(
         "site_write_journal_chapter",
@@ -1859,9 +2077,9 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             "summary": {"type": "string"},
             "keyMilestone": {"type": "string"},
             "anchorFile": {"type": "string", "description": "Optional primary Lean anchor path."},
-            "body": {"type": "string", "description": "MDX chapter body."},
+            "body": {"type": "string", "description": "Markdown chapter body with optional KaTeX math (same MDX safety rules as site_write_paper)."},
             "dry_run": {"type": "boolean", "description": "Preview generated MDX and diff without writing to disk (default: false)."},
-            "overwrite": {"type": "boolean", "description": "Allow updating an existing slug (default: true)."},
+            "overwrite": {"type": "boolean", "description": "Allow replacing an existing slug (default: false)."},
             "strict_anchors": {"type": "boolean", "description": "Fail if anchorFile is absent from static Lean shards (default: false)."},
         },
         required=[
@@ -1869,7 +2087,8 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             "epigraph", "summary", "keyMilestone", "body",
         ],
         read_only=False,
-        idempotent=True,
+        destructive=True,
+        idempotent=False,
     ),
     _tool_spec(
         "site_validate_content",
@@ -1883,7 +2102,7 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
     _tool_spec(
         "site_build",
         "Run Static Site Build or Data Pipelines",
-        "Execute npm run build (Astro static production build -> dist/) or optional extract / visualizers pipelines with structured exit code, duration, and log tail.",
+        "Execute npm run build (Astro static production build -> dist/) or optional extract / visualizers pipelines with structured exit code, duration, and log tail. Runs project code as the current user and rewrites dist/: requires confirm=true, which an agent must only send after the user approved the build.",
         {
             "target": {
                 "type": "string",
@@ -1891,9 +2110,12 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                 "description": "Pipeline target to run (default: 'build').",
             },
             "timeout_seconds": {"type": "integer", "minimum": 10, "maximum": 600, "description": "Command timeout in seconds (default: 180)."},
+            "confirm": {"type": "boolean", "description": "Must be true; confirms the user approved running the build."},
         },
+        required=["confirm"],
         read_only=False,
-        idempotent=True,
+        destructive=True,
+        idempotent=False,
     ),
 ]
 
@@ -2393,8 +2615,10 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             ok, payload = engine.site_build(
                 target=str(body.get("target", "build")),
                 timeout_seconds=int(body.get("timeout_seconds", 180)),
+                confirm=body.get("confirm") is True,
             )
-            self._send_json(200 if ok else 500, payload)
+            status = 200 if ok else (400 if payload.get("error") in ("confirmation_required", "invalid_target") else 500)
+            self._send_json(status, payload)
             return
 
         if path.startswith("/api/v1/tool/"):
@@ -2558,6 +2782,12 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             _assert(len(tools) == 10, f"expected 10 tools, got {len(tools)}")
             for t in tools:
                 _assert("annotations" in t and "readOnlyHint" in t["annotations"], f"missing annotations on {t['name']}")
+                if t["name"] in ("site_write_paper", "site_write_journal_chapter", "site_build"):
+                    ann = t["annotations"]
+                    _assert(
+                        not ann["readOnlyHint"] and ann["destructiveHint"] and not ann["idempotentHint"],
+                        f"{t['name']} must be annotated destructive and non-idempotent",
+                    )
             _, rl = handle_rpc(engine, {"jsonrpc": "2.0", "id": 4, "method": "resources/list", "params": {}})
             _assert(len(rl["result"]["resources"]) == 4, "expected 4 resources")  # type: ignore[index]
             for res in rl["result"]["resources"]:  # type: ignore[index]
@@ -2657,6 +2887,47 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             ok_bad3, err3 = engine.site_write_paper({**paper_args, "slug": "bad-math", "body": "Broken $x + y math"})
             _assert(not ok_bad3 and err3["error"] == "validation_failed", "unbalanced KaTeX not rejected!")
 
+            # Existing slugs are only replaced with an explicit overwrite=true
+            ok_dup, err_dup = engine.site_write_paper(paper_args)
+            _assert(not ok_dup and err_dup["error"] == "already_exists", "existing paper overwritten without overwrite=true!")
+            ok_upd, upd = engine.site_write_paper({**paper_args, "overwrite": True})
+            _assert(ok_upd and upd["action"] == "updated", "overwrite=true update failed")
+            ok_jdup, err_jdup = engine.site_write_journal_chapter(j_args)
+            _assert(not ok_jdup and err_jdup["error"] == "already_exists", "existing chapter overwritten without overwrite=true!")
+
+            # MDX bodies are code: ESM, expressions, unknown tags/attributes and script URLs are rejected
+            unsafe_bodies = {
+                "esm export": "export const x = 1\n\nText.",
+                "esm import": "import Evil from '../../evil.js'\n\nText.",
+                "script tag": "Text <script>alert(1)</script>",
+                "event attribute": '<div class="sidenote-box" onclick="alert(1)">x</div>',
+                "img onerror": "<img src=x onerror=alert(1)>",
+                "iframe": '<iframe src="https://evil.example"></iframe>',
+                "jsx component": "<Evil />",
+                "expression": "Total {process.env.HOME} here.",
+                "javascript link": "[x](javascript:alert(1))",
+                "entity-encoded javascript link": "[x](javascript&#58;alert(1))",
+                "angle javascript link": "[x](<java\tscript:alert(1)>)",
+                "data link definition": "[x]: data:text/html,hi\n\n[x]",
+                "math hiding a paragraph break": "$ open\n\n{evil}\n\n$",
+                "math inside link title": '[a](/papers "$") {evil} $',
+                "math inside link destination": "[a](/x$){evil}$)",
+                "math inside code spans": "`$`{evil}`$`",
+                "escaped backslash before dollar": "\\\\$a$ {evil} $b$",
+                "math across table cells": "| $ {evil} | x $ |\n|---|---|",
+            }
+            for label, ub in unsafe_bodies.items():
+                ok_u, err_u = engine.site_write_paper({**paper_args, "slug": "unsafe-body", "dry_run": True, "body": ub})
+                _assert(not ok_u and err_u["error"] == "validation_failed", f"unsafe MDX body accepted ({label})")
+                ok_uj, err_uj = engine.site_write_journal_chapter({**j_args, "slug": "99-unsafe-body", "dry_run": True, "body": ub})
+                _assert(not ok_uj and err_uj["error"] == "validation_failed", f"unsafe journal MDX body accepted ({label})")
+            ok_safe, safe_res = engine.site_write_paper({
+                **paper_args, "slug": "safe-body", "dry_run": True,
+                "body": '<div class="sidenote-box">\n**Note:** $x^{2}$ and ($\\mathbf{P}$) with $$\\frac{a}{b}$$.\n</div>\n\n'
+                "$$\n\\left|\\frac{dP}{dt}\\right|\n$$\n\n[Explorer](/explore?module=A.lean&line=3), [GitHub](https://github.com/x), \\$5, &#123;x&#125;.\n",
+            })
+            _assert(ok_safe, f"safe Markdown/KaTeX body rejected: {safe_res.get('errors')}")
+
             # Honest-debt consistency: verdict, label, counts, anchors and archive manifest must agree
             def _debt_rejected(label: str, needle: str, **overrides: Any) -> None:
                 ok_d, err_d = engine.site_write_paper({**paper_args, "slug": "bad-debt", "dry_run": True, **overrides})
@@ -2711,6 +2982,31 @@ def run_self_test(repo_root: pathlib.Path) -> int:
                 "site_validate_content accepted a 'pure' paper with sorrys",
             )
             pi_path.write_bytes(pi_orig)
+
+            # ... and flags MDX code smuggled into files on disk
+            pi_path.write_bytes(pi_orig + b"\nexport const x = 1\n\n<script>alert(1)</script>\n")
+            _, val_unsafe = engine.site_validate_content(check_shards=False)
+            _assert(
+                not val_unsafe["valid"] and sum(e["kind"] == "unsafe_mdx" for e in val_unsafe["errors"]) >= 2,
+                "site_validate_content accepted MDX with export/script",
+            )
+            pi_path.write_bytes(pi_orig)
+
+            # site_build never runs without an explicit confirm=true, and its subprocesses get a minimal env
+            ok_b, b_res = engine.call_tool("site_build", {"target": "build"})
+            _assert(not ok_b and b_res["error"] == "confirmation_required", "site_build ran without confirm=true")
+            ok_b2, b_res2 = engine.call_tool("site_build", {"target": "build", "confirm": "true"})
+            _assert(not ok_b2 and b_res2["error"] == "confirmation_required", "site_build accepted a non-boolean confirm")
+            prev_tok = os.environ.get("PHYSPROOF_SITE_MCP_TOKEN")
+            os.environ["PHYSPROOF_SITE_MCP_TOKEN"] = "selftest-placeholder"
+            try:
+                benv = build_subprocess_env(tmp_root)
+                _assert("PHYSPROOF_SITE_MCP_TOKEN" not in benv and benv["PHYSPROOF_SITE_DIR"] == str(tmp_root), "build env leaks server secrets")
+            finally:
+                if prev_tok is None:
+                    os.environ.pop("PHYSPROOF_SITE_MCP_TOKEN", None)
+                else:
+                    os.environ["PHYSPROOF_SITE_MCP_TOKEN"] = prev_tok
 
             # Re-validate sandbox with new valid paper & chapter
             ok_v, val2 = engine.site_validate_content(check_shards=False)

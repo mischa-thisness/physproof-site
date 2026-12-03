@@ -38,7 +38,7 @@ python3 mcp/physproof_site_mcp.py --http --port 18436
 python3 mcp/physproof_site_mcp.py --print-config cursor
 ```
 
-Always preview writes with `dry_run: true` first, then run `site_validate_content` and `site_build`.
+Always preview writes with `dry_run: true` first, then run `site_validate_content` and `site_build` (with `confirm: true`). Updating an existing slug needs `overwrite: true`, and MDX bodies may only contain Markdown, KaTeX math and allowlisted tags: `import`/`export` and `{...}` expressions are rejected because MDX runs them as code at build time.
 
 ## CI & Production Deploy
 

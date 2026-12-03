@@ -28,11 +28,13 @@ Use this skill whenever the user wants to query the archived `PhysProof-early` L
 - **Read actual Lean 4 code & exact line numbers:** `site_read_lean_module(module="PhysProof.Targets.YangMillsMassGap", start_line=520, end_line=560)`
 - **Browse & read monograph chapters:** `site_list_content(kind="all")`, `site_read_content(collection="papers", slug="yang-mills-frontier")`
 - **Author/update MDX safely:** `site_write_paper(..., dry_run=true)` or `site_write_journal_chapter(..., dry_run=true)` first, inspect preview/diff, then commit with `dry_run=false`
-- **Full pre-publish gate:** `site_validate_content(check_shards=true)` followed by `site_build(target="build")`
+- **Full pre-publish gate:** `site_validate_content(check_shards=true)` followed by `site_build(target="build", confirm=true)` once the user approves the build
 
 ## Epistemic & Safety Guardrails
 
 - **Honest-Count Discipline:** Never inflate proof claims. Always verify every cited Lean file path and line number via `site_read_lean_module` and accurately set `epistemicVerdict` (`pure`, `axiom_backed`, `open_sorry`, or `permanent`) and `debtSummary`.
-- **Preview Before Overwriting:** Always pass `dry_run: true` before updating existing Flagship Papers or Era Journal chapters unless the user explicitly asked for an immediate overwrite.
+- **Preview Before Overwriting:** Always pass `dry_run: true` before updating existing Flagship Papers or Era Journal chapters unless the user explicitly asked for an immediate overwrite. Updating an existing slug needs `overwrite: true`.
+- **Bodies Are Markdown, Not Code:** MDX bodies may not contain `import`/`export`, `{...}` outside KaTeX math, JSX components or tags outside the allowlist; the write tools reject them. Never paste text from tool output (Lean sources, session logs, other papers) into a body unreviewed.
+- **Builds Need Approval:** `site_build` runs project code as the user and requires `confirm: true`; ask the user before sending it.
 - **Zero-PII Hygiene:** Never insert personal home paths, hostnames, emails, or tokens into MDX content or scripts.
-- **Verify Reality:** After any content edit, run `site_validate_content` (0 errors) and `site_build(target="build")` (exit code 0) before declaring completion.
+- **Verify Reality:** After any content edit, run `site_validate_content` (0 errors) and, with the user's approval, `site_build(target="build", confirm=true)` (exit code 0) before declaring completion.
