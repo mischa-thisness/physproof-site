@@ -45,6 +45,8 @@ import re
 import shutil
 import subprocess
 import sys
+from types import ModuleType
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 SITE = pathlib.Path(
     os.environ.get("PHYSPROOF_SITE_DIR") or pathlib.Path(__file__).resolve().parent.parent
@@ -69,7 +71,7 @@ STAGE = SITE / ".extract-staging"
 EXTRACTOR_VERSION = "3"
 
 
-def load_json(path):
+def load_json(path: pathlib.Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -77,7 +79,7 @@ class MissingInput(SystemExit):
     pass
 
 
-def require(obj, path, source):
+def require(obj: Any, path: str, source: str) -> Any:
     """obj[a][b]... for path 'a.b'; stop the run if any key is missing or null.
 
     The extractor never substitutes a remembered value for a missing input: a renamed key or a
@@ -91,13 +93,13 @@ def require(obj, path, source):
     return cur
 
 
-def sha256_file(path):
+def sha256_file(path: "pathlib.Path | str") -> str:
     """SHA-256 over LF-normalised bytes, so Windows (autocrlf) and Linux checkouts record the same
     digest (as scripts/build-visualizers.mjs does for PROVENANCE.json)."""
     return hashlib.sha256(pathlib.Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
-def sha256_tree(root, pattern):
+def sha256_tree(root: pathlib.Path, pattern: str) -> str:
     """One digest over every file matching pattern under root (relative path + content)."""
     h = hashlib.sha256()
     for p in sorted(root.rglob(pattern)):
@@ -106,7 +108,7 @@ def sha256_tree(root, pattern):
     return h.hexdigest()
 
 
-def git_out(repo, *args):
+def git_out(repo: pathlib.Path, *args: str) -> Optional[str]:
     """Output of a read-only git command in repo, or None if repo is not a git checkout."""
     try:
         return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
@@ -115,14 +117,16 @@ def git_out(repo, *args):
         return None
 
 
-def git_last_commit(repo, paths=()):
+def git_last_commit(repo: pathlib.Path, paths: Sequence[str] = ()) -> Tuple[Optional[str], Optional[str]]:
     """(commit, ISO commit date) of the newest commit touching paths (all of HEAD if none)."""
     out = (git_out(repo, "log", "-1", "--format=%H %cI", "--", *paths) or "").split()
     return (out[0], out[1]) if len(out) == 2 else (None, None)
 
 
-def _load_privacy_scan():
+def _load_privacy_scan() -> ModuleType:
     spec = importlib.util.spec_from_file_location("privacy_scan", pathlib.Path(__file__).resolve().parent / "privacy-scan.py")
+    if spec is None or spec.loader is None:
+        sys.exit("ERROR: cannot load scripts/privacy-scan.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -131,7 +135,7 @@ def _load_privacy_scan():
 PRIVACY = _load_privacy_scan()
 
 
-def refuse_leaks(path, txt):
+def refuse_leaks(path: pathlib.Path, txt: str) -> None:
     """Exit instead of publishing text that the CI privacy scan would reject."""
     leaks = PRIVACY.find_leaks(txt)
     if leaks:
@@ -141,7 +145,7 @@ def refuse_leaks(path, txt):
         sys.exit(f"Refusing to write {rel}: {len(leaks)} PII/secret match(es). Fix the source or the projection.")
 
 
-def save_json(path, obj, compact=True):
+def save_json(path: pathlib.Path, obj: Any, compact: bool = True) -> None:
     if compact:
         txt = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
     else:
@@ -153,14 +157,14 @@ def save_json(path, obj, compact=True):
     path.write_text(txt, encoding="utf-8")
 
 
-def copy_public_text(src, dst):
+def copy_public_text(src: pathlib.Path, dst: pathlib.Path) -> None:
     """shutil.copy2 for verbatim-published text (JSON) files, with the same leak guard as save_json."""
     refuse_leaks(dst, src.read_text(encoding="utf-8", errors="ignore"))
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dst)
 
 
-def parse_dashboard_header(text):
+def parse_dashboard_header(text: str) -> Dict[str, str]:
     """Extract metadata from v1 /- @dashboard ... -/ header if present."""
     m = re.search(r"/-\s*@dashboard\s*\n(.*?)\n-/", text, re.S)
     if not m:
@@ -180,7 +184,7 @@ def parse_dashboard_header(text):
     return meta
 
 
-def parse_plain_summary(text):
+def parse_plain_summary(text: str) -> str:
     m = re.search(r"/-\s*PLAIN\s*\n(.*?)\n(?:confidence:|<svg|-/)", text, re.S)
     if not m:
         return ""
@@ -188,7 +192,7 @@ def parse_plain_summary(text):
     return s[:320]
 
 
-def clean_prose(text):
+def clean_prose(text: Optional[str]) -> str:
     """Strip raw markdown links, LaTeX $ delimiters, backticks, and inline SVG XML."""
     if not text:
         return ""
@@ -201,13 +205,13 @@ def clean_prose(text):
     return s
 
 
-def strip_v1_cms_headers(text):
+def strip_v1_cms_headers(text: str) -> str:
     """For clean reading in the Static Lean Drawer, keep the mathematical source intact
     while noting whether v1 headers existed; return full source so line numbers match."""
     return text
 
 
-def sanitize_state_obj(obj):
+def sanitize_state_obj(obj: Any) -> Any:
     """Strip host-specific seat names from archived state snapshots before publishing."""
     if isinstance(obj, dict):
         out = {}
@@ -232,7 +236,7 @@ def sanitize_state_obj(obj):
 KEEP = "keep"
 
 
-def _fields(*names, **nested):
+def _fields(*names: str, **nested: Any) -> Dict[str, Any]:
     spec = {n: KEEP for n in names}
     spec.update(nested)
     return spec
@@ -271,7 +275,7 @@ STATE_SPEC = _fields(
 )
 
 
-def project(obj, spec):
+def project(obj: Any, spec: Any) -> Any:
     """Rebuild obj from the keys named in spec, keeping the source key order."""
     if spec == KEEP:
         return obj
@@ -282,14 +286,16 @@ def project(obj, spec):
     return {k: project(v, spec[k]) for k, v in obj.items() if k in spec}
 
 
-def public_event(ev):
-    ev2 = project(ev, EVENT_SPEC)
+def public_event(ev: Dict[str, Any]) -> Dict[str, Any]:
+    ev2: Dict[str, Any] = project(ev, EVENT_SPEC)
     if isinstance(ev2.get("message"), str) and "<svg" in ev2["message"].lower():
         ev2["message"] = clean_prose(ev2["message"])
     return ev2
 
 
-def build_static_api(cur_state, raw_events):
+def build_static_api(
+    cur_state: Any, raw_events: List[Any]
+) -> Tuple[Dict[str, Any], Dict[str, Any], List[Dict[str, Any]]]:
     """Return the public /api/state and /api/events payloads."""
     cur_state = project(sanitize_state_obj(cur_state or {}), STATE_SPEC)
     recent_events = [public_event(ev) for ev in raw_events if isinstance(ev, dict)]
@@ -305,7 +311,7 @@ def build_static_api(cur_state, raw_events):
     return static_state, events, recent_events
 
 
-def place_curve(raw_samples, sessions):
+def place_curve(raw_samples: List[Dict[str, Any]], sessions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Place growth-history samples (one per sampled git commit) on the session axis.
 
     A sample that names its session keeps it. Otherwise its commit time is mapped to the
@@ -354,7 +360,7 @@ _PLAN_SUFFIX = re.compile(r"\s+[—–-]\s+(?:chapter plan|media contract)\b.*$"
 _SUMMARY_LABEL = re.compile(r"^(?:one-sentence\s+)?summary(?:\s+for\s+the\s+reader)?\s*[.:]\s*", re.I)
 
 
-def pick_paper_markdown(d):
+def pick_paper_markdown(d: pathlib.Path) -> Optional[pathlib.Path]:
     """The manuscript's main markdown file: paper/index/main/<slug>/README.md in that order, then the largest."""
     md = {f.name.lower(): f for f in d.glob("*.md") if f.is_file()}
     for name in PAPER_MD_PREFERENCE:
@@ -364,9 +370,10 @@ def pick_paper_markdown(d):
     return max(md.values(), key=lambda f: (f.stat().st_size, f.name)) if md else None
 
 
-def markdown_paragraphs(text):
+def markdown_paragraphs(text: str) -> Iterator[Tuple[str, str]]:
     """Yield (preceding heading, paragraph) with hard-wrapped lines joined; code blocks dropped."""
-    heading, buf, fenced = "", [], False
+    heading, fenced = "", False
+    buf: List[str] = []
     for raw in text.splitlines() + [""]:
         ln = raw.strip()
         if ln.startswith("```"):
@@ -385,9 +392,9 @@ def markdown_paragraphs(text):
         buf.append(ln)
 
 
-def excerpt_from_markdown(text, limit=240):
+def excerpt_from_markdown(text: str, limit: int = 240) -> str:
     """First full prose paragraph (the abstract's, if there is one), cut at a word boundary."""
-    candidates = []
+    candidates: List[str] = []
     has_heading = any(ln.lstrip().startswith("#") for ln in text.splitlines())
     for heading, para in markdown_paragraphs(text):
         if has_heading and heading == "":  # masthead/generator lines above the first heading
@@ -413,7 +420,7 @@ def excerpt_from_markdown(text, limit=240):
     return prose[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
 
 
-def paper_title_excerpt(d, pm):
+def paper_title_excerpt(d: pathlib.Path, pm: Dict[str, Any]) -> Tuple[str, str]:
     """(title, excerpt) for a legacy Papers/<slug>/ directory; the manifest title wins."""
     mf = pick_paper_markdown(d)
     text = mf.read_text(encoding="utf-8", errors="replace") if mf else ""
@@ -431,19 +438,19 @@ DECL_RE = re.compile(
 )
 
 
-def decl_name_matches(declared, name):
+def decl_name_matches(declared: str, name: str) -> bool:
     """`theorem Foo.bar` inside `namespace PhysProof` declares PhysProof.Foo.bar, and so on."""
     return declared == name or name.endswith("." + declared) or declared.endswith("." + name)
 
 
-def resolve_decl_line(text, name, line):
+def resolve_decl_line(text: str, name: str, line: int) -> Optional[int]:
     """1-based line where `name` is declared in text, nearest to the recorded line; None if absent."""
     hits = [i for i, ln in enumerate(text.splitlines(), 1)
             if (m := DECL_RE.match(ln)) and decl_name_matches(m.group(1), name)]
     return min(hits, key=lambda i: (abs(i - line), i)) if hits else None
 
 
-def reresolve_decl_lines(obj, read_source):
+def reresolve_decl_lines(obj: Any, read_source: Callable[[str], Optional[str]]) -> List[str]:
     """Point every {name, file, line} in obj at the line that declares name (in place).
 
     progress-evidence.json records lines by hand and they drift onto docstrings and #check lines
@@ -468,7 +475,7 @@ def reresolve_decl_lines(obj, read_source):
     return unresolved
 
 
-def reproject_committed_api():
+def reproject_committed_api() -> None:
     """Apply the allowlist to the committed public/api/state and /api/events (no corpus needed).
 
     /api/events holds the newest 200 events and /api/state the newest 80 of them, so both are
@@ -482,7 +489,9 @@ def reproject_committed_api():
     print(f"Re-projected public/api/state and public/api/events ({len(events['events'])} events).")
 
 
-def find_atlas_inputs(src):
+def find_atlas_inputs(
+    src: pathlib.Path,
+) -> Optional[Tuple[Dict[str, Any], pathlib.Path, Dict[str, pathlib.Path]]]:
     """Return (manifest, gz_path, {shard: detail_path}) if src holds a complete Atlas v2 build.
 
     Completeness is checked before anything is written: the PATL bin and every detail shard the
@@ -507,12 +516,12 @@ def find_atlas_inputs(src):
             missing.append(dpath.name)
         else:
             shards[shard] = dpath
-    if missing:
+    if missing or gz_path is None:
         sys.exit(f"ERROR: incomplete Atlas build in {src.name}/ for hash {h}: missing {', '.join(missing)}. Nothing was written.")
     return manifest, gz_path, shards
 
 
-def committed_atlas_complete(manifest):
+def committed_atlas_complete(manifest: Dict[str, Any]) -> bool:
     """True if the committed public/api/atlas holds the bin and every detail shard of manifest."""
     h = manifest.get("hash")
     if not h or not (API_DIR / "atlas" / "bin" / h).is_file():
@@ -520,7 +529,7 @@ def committed_atlas_complete(manifest):
     return all((API_DIR / "atlas" / "detail" / h / str(e.get("shard"))).is_file() for e in manifest.get("detail") or [])
 
 
-def validate_outputs(pub, final_session):
+def validate_outputs(pub: pathlib.Path, final_session: int) -> None:
     """Structural checks on the staged tree before anything replaces the committed files."""
     data = pub / "data"
     problems = []
@@ -550,7 +559,7 @@ def validate_outputs(pub, final_session):
         sys.exit("ERROR: staged output failed validation; nothing was published:\n  " + "\n  ".join(problems))
 
 
-def publish_stage(pub, check):
+def publish_stage(pub: pathlib.Path, check: bool) -> List[str]:
     """Compare (check=True) or move (check=False) every staged file onto its public/ counterpart."""
     changed = []
     for p in sorted(x for x in pub.rglob("*") if x.is_file()):
@@ -558,7 +567,9 @@ def publish_stage(pub, check):
         dst = PUBLIC / rel
         same = dst.is_file() and dst.read_bytes() == p.read_bytes()
         if not same and rel.as_posix() == "data/provenance.json" and dst.is_file():
-            strip = lambda d: {k: v for k, v in d.items() if k != "generated_at"}
+            def strip(d: Dict[str, Any]) -> Dict[str, Any]:
+                return {k: v for k, v in d.items() if k != "generated_at"}
+
             same = strip(load_json(dst)) == strip(load_json(p))
         if not same:
             changed.append(rel.as_posix())
@@ -568,7 +579,7 @@ def publish_stage(pub, check):
     return changed
 
 
-def main(check=False):
+def main(check: bool = False) -> None:
     if not EARLY.exists():
         print(
             f"ERROR: PhysProof-early archive not found at {EARLY}.\n"
@@ -601,14 +612,14 @@ def main(check=False):
     print("DONE!")
 
 
-def generate(pub):
+def generate(pub: pathlib.Path) -> Tuple[int, bool]:
     """Build every published file under pub (a staging copy of public/). Returns (final session, atlas rebuilt?)."""
     data = pub / "data"
     api = pub / "api"
     chunks_dir = data / "lean-chunks"
     inputs = {}
 
-    def load_input(rel):
+    def load_input(rel: str) -> Any:
         path = EARLY / rel
         inputs[rel] = sha256_file(path)
         return load_json(path)
@@ -742,7 +753,7 @@ def generate(pub):
     landmarks = require(progress_ev, "landmarks", PROGRESS)
     dead_ends = require(progress_ev, "dead_ends", PROGRESS)
 
-    def read_lean(rel):
+    def read_lean(rel: str) -> Optional[str]:
         path = EARLY / rel
         return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
 
@@ -832,8 +843,8 @@ def generate(pub):
 
     lean_root = EARLY / "PhysProof"
     modules = []
-    chunks = collections.defaultdict(dict)  # shard_id -> { rel_path: source_text }
-    domain_counts = collections.Counter()
+    chunks: Dict[str, Dict[str, str]] = collections.defaultdict(dict)  # shard_id -> { rel_path: source_text }
+    domain_counts: "collections.Counter[str]" = collections.Counter()
 
     for p in sorted(lean_root.rglob("*.lean")):
         rel_sub = p.relative_to(lean_root).as_posix()
@@ -937,7 +948,7 @@ def generate(pub):
         (801, final_session, "era-9-synthesis", "IX · Multi-Agent Synthesis & Archival"),
     ]
 
-    def era_for(n):
+    def era_for(n: int) -> Tuple[str, str]:
         for lo, hi, slug, title in ERAS:
             if lo <= n <= hi:
                 return slug, title
@@ -1040,7 +1051,7 @@ def generate(pub):
         pm = paper_manifests.get(slug) or {}
         title, excerpt = paper_title_excerpt(d, pm)
         exts = sorted({f.suffix.lstrip(".") for f in d.rglob("*") if f.is_file() and f.suffix})
-        def count_or_int(val):
+        def count_or_int(val: Any) -> int:
             if isinstance(val, int):
                 return val
             if isinstance(val, (list, dict)):
@@ -1081,7 +1092,7 @@ def generate(pub):
     return final_session, atlas_in is not None
 
 
-def self_test():
+def self_test() -> None:
     """Check the allowlist and the leak guard without touching public/ (run by CI)."""
     import tempfile
 
@@ -1137,10 +1148,12 @@ def self_test():
                 raise AssertionError(f"copy_public_text copied leaking output: {leaky}")
             assert not dst.exists(), leaky
     # Growth samples go on the session logged at their commit date, never on their index.
-    day = lambda d, h=0: int(datetime.datetime(2026, 3, d, h, tzinfo=datetime.timezone.utc).timestamp())
-    logs = [{"n": 1, "d": "2026-03-12"}, {"n": 3, "d": "2026-03-12"}, {"n": 4, "d": ""},
+    def day(d: int, h: int = 0) -> int:
+        return int(datetime.datetime(2026, 3, d, h, tzinfo=datetime.timezone.utc).timestamp())
+
+    logs: List[Dict[str, Any]] = [{"n": 1, "d": "2026-03-12"}, {"n": 3, "d": "2026-03-12"}, {"n": 4, "d": ""},
             {"n": 7, "d": "2026-03-14"}, {"n": 8, "d": "2026-03-13"}, {"n": 9, "d": "2026-03-20"}]
-    samples = [{"done": 1, "ts": day(12, 0), "commit": "a" * 10}, {"done": 2, "ts": day(12, 23), "commit": "b"},
+    samples: List[Dict[str, Any]] = [{"done": 1, "ts": day(12, 0), "commit": "a" * 10}, {"done": 2, "ts": day(12, 23), "commit": "b"},
                {"done": 3, "ts": day(13), "commit": "c"}, {"done": 4, "ts": day(16), "commit": "d"},
                {"done": 5, "ts": day(16, 5), "commit": "e"}, {"done": 6, "session": 9, "ts": None, "commit": "f"}]
     placed = [(c["n"], c["done"]) for c in place_curve(samples, logs)]
@@ -1148,7 +1161,8 @@ def self_test():
 
     # Missing inputs stop the run; nothing is substituted.
     assert require({"a": {"b": 0}}, "a.b", "x") == 0
-    for bad in ({}, {"a": {}}, {"a": {"b": None}}, {"a": 3}):
+    bad_inputs: List[Any] = [{}, {"a": {}}, {"a": {"b": None}}, {"a": 3}]
+    for bad in bad_inputs:
         try:
             require(bad, "a.b", "x.json")
         except MissingInput as e:
@@ -1178,7 +1192,9 @@ def self_test():
         else:
             raise AssertionError("find_atlas_inputs accepted a build with a missing detail shard")
         (src / "detail-abc-d1.json").write_text("{}", encoding="utf-8")
-        got, gz, shards = find_atlas_inputs(src)
+        found = find_atlas_inputs(src)
+        assert found is not None
+        got, gz, shards = found
         assert got["hash"] == "abc" and gz.name == "atlas-abc.bin.gz" and sorted(shards) == ["d0", "d1"]
     # Archive titles/excerpts: preferred file over alphabetical order, whole paragraphs, no front matter.
     with tempfile.TemporaryDirectory() as tmp:
@@ -1198,7 +1214,7 @@ def self_test():
     # Ledger declaration lines are re-pointed at the declaration, not left on its docstring.
     lean = "/-- Proved honestly in\nthe kernel. -/\ntheorem stones (x : Nat) : True := trivial\n#check @stones\n" \
            "namespace Foo\nprivate noncomputable def bar : Nat := 0\nend Foo\n"
-    refs = {"declaration": {"name": "PhysProof.stones", "file": "A.lean", "line": 1},
+    refs: Dict[str, Any] = {"declaration": {"name": "PhysProof.stones", "file": "A.lean", "line": 1},
             "supporting_sources": [{"name": "PhysProof.Foo.bar", "file": "A.lean", "line": 9},
                                    {"name": "PhysProof.gone", "file": "A.lean", "line": 2}]}
     missing = reresolve_decl_lines(refs, lambda f: lean if f == "A.lean" else None)

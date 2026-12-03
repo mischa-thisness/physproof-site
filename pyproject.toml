@@ -1,0 +1,22 @@
+# Tool configuration only: the Python code in this repo (mcp/, scripts/) is
+# stdlib-only and is run directly, not installed. Dev tools: requirements-dev.txt.
+
+[tool.ruff]
+target-version = "py39"  # the MCP server and scripts support Python 3.9+
+line-length = 120
+extend-exclude = ["public", "dist", "node_modules", ".venv", ".extract-staging"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B"]
+
+# `ruff format` is the house style for new Python code, but CI does not gate on
+# `ruff format --check` yet: most existing lines predate it (see CONTRIBUTING.md).
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+# mypy 2 cannot analyse for 3.9; ruff's target-version flags syntax newer than
+# 3.9, and annotations stay strings (`from __future__ import annotations`).
+python_version = "3.10"
+strict = true
+files = ["mcp/physproof_site_mcp.py", "scripts/extract-early.py", "scripts/privacy-scan.py"]

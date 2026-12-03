@@ -38,7 +38,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import collections
 import datetime
 import difflib
 import hashlib
@@ -64,7 +63,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 SERVER_NAME = "physproof-site"
 
@@ -116,7 +115,7 @@ STATIC_ROUTES = [
 # Runtime Configuration & Security Helpers
 # ---------------------------------------------------------------------------
 
-_PERMISSION_WARNED: set = set()
+_PERMISSION_WARNED: Set[Tuple[str, str]] = set()
 
 
 def secret_file_too_open(path: pathlib.Path) -> bool:
@@ -444,7 +443,7 @@ def _kill_process_tree(proc: "subprocess.Popen[str]") -> None:
     if proc.poll() is not None and os.name == "nt":
         return
     try:
-        if os.name == "nt":
+        if sys.platform == "win32":
             subprocess.run(
                 ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
                 stdout=subprocess.DEVNULL,
@@ -700,7 +699,7 @@ class _FrontmatterParser:
         self.n = len(lines)
         self.offset = line_offset
         self.errors: List[str] = []
-        self.comment_lines: set = set()
+        self.comment_lines: Set[int] = set()
 
     def err(self, i: int, msg: str) -> None:
         self.errors.append(f"{msg} (line {i + self.offset}): {self.lines[i]!r}")
@@ -797,6 +796,7 @@ class _FrontmatterParser:
                 j = self.next_content(i + 1)
                 if j < self.n and _yaml_indent(self.lines[j]) > indent:
                     nind = _yaml_indent(self.lines[j])
+                    val: Any
                     if self._is_seq_entry(self.lines[j][nind:]):
                         val, i = self.parse_sequence(j, nind)
                     else:
@@ -1009,7 +1009,8 @@ def _ordered_by_schema(value: Any, schema: Dict[str, Any], root: Dict[str, Any])
     """Order mapping keys as the schema declares them (Zod order), recursively; other keys follow."""
     schema = _deref_schema(schema, root)
     if isinstance(value, dict):
-        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        raw_props = schema.get("properties")
+        props: Dict[str, Any] = raw_props if isinstance(raw_props, dict) else {}
         out = {k: _ordered_by_schema(value[k], props[k], root) for k in props if k in value}
         out.update((k, v) for k, v in value.items() if k not in out)
         return out
@@ -1114,7 +1115,7 @@ def _check_schema_keywords(node: Any, where: str) -> None:
         try:
             re.compile(node["pattern"])
         except (re.error, TypeError) as exc:
-            raise ContentSchemaError(f"{where}: pattern {node['pattern']!r} is not a valid Python regex: {exc}")
+            raise ContentSchemaError(f"{where}: pattern {node['pattern']!r} is not a valid Python regex: {exc}") from exc
     for group in ("properties", "definitions"):
         for name, sub in (node.get(group) or {}).items():
             _check_schema_keywords(sub, f"{where}.{group}.{name}")
@@ -1134,9 +1135,9 @@ def _load_schema_document(path: pathlib.Path) -> Dict[str, Any]:
         if cached and cached[0] == mtime:
             return cached[1]
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc: Dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise ContentSchemaError(f"{path.name}: unreadable schema: {exc}")
+        raise ContentSchemaError(f"{path.name}: unreadable schema: {exc}") from exc
     _check_schema_keywords(doc, path.name)
     obj = _deref_schema(doc, doc)
     if obj.get("type") != "object" or not isinstance(obj.get("properties"), dict):
@@ -1587,7 +1588,7 @@ def _mdx_math_spans(body: str) -> List[Tuple[int, int]]:
             while j < len(lines) and not _MDX_DISPLAY_CLOSE_RE.fullmatch(lines[j]):
                 j += 1
             content = lines[i + 1 : j]
-            if j < len(lines) and content and all(l.strip() and not _MDX_MATH_UNSAFE_RE.search(l) for l in content):
+            if j < len(lines) and content and all(ln.strip() and not _MDX_MATH_UNSAFE_RE.search(ln) for ln in content):
                 spans.append((offsets[i], offsets[j] + len(lines[j])))
                 for k in range(i, j + 1):
                     in_display[k] = True
@@ -1675,7 +1676,7 @@ def _mdx_inline_math_spans(seg: str, in_table: bool) -> Tuple[List[Tuple[int, in
     # Lines whose spans are dropped without spoiling the segment: in a table row, an unescaped `|`
     # inside math splits the cell, which changes the pairing of that row only (rows never pair
     # with each other, and if the lines are a paragraph instead the pair is plain math).
-    pipe_lines: set = set()
+    pipe_lines: Set[int] = set()
     i = 0
     n = len(seg)
     while i < n:
@@ -1849,20 +1850,20 @@ SSE_MAX_SUBSCRIBERS = 8
 class EventBroker:
     def __init__(self, max_subscribers: int = SSE_MAX_SUBSCRIBERS) -> None:
         self._lock = threading.Lock()
-        self._subscribers: List[queue.Queue] = []
+        self._subscribers: List[queue.Queue[Dict[str, Any]]] = []
         # Each SSE subscriber pins one handler thread, so the count is capped.
         self.max_subscribers = max_subscribers
 
-    def subscribe(self) -> Optional[queue.Queue]:
+    def subscribe(self) -> Optional[queue.Queue[Dict[str, Any]]]:
         """Register a subscriber queue, or return None when max_subscribers are already connected."""
-        q: queue.Queue = queue.Queue(maxsize=64)
+        q: queue.Queue[Dict[str, Any]] = queue.Queue(maxsize=64)
         with self._lock:
             if len(self._subscribers) >= self.max_subscribers:
                 return None
             self._subscribers.append(q)
         return q
 
-    def unsubscribe(self, q: queue.Queue) -> None:
+    def unsubscribe(self, q: queue.Queue[Dict[str, Any]]) -> None:
         with self._lock:
             if q in self._subscribers:
                 self._subscribers.remove(q)
@@ -2052,7 +2053,7 @@ class PhysProofSiteEngine:
     def _load_timeline(self) -> Dict[str, Any]:
         return self._read_json_cached(self.data_root / "timeline-1062.json") or {}
 
-    def _timeline_era_slugs(self) -> set:
+    def _timeline_era_slugs(self) -> Set[str]:
         eras = self._load_timeline().get("eras")
         if not isinstance(eras, list):
             return set()
@@ -2571,7 +2572,7 @@ class PhysProofSiteEngine:
                 "lines": len(raw.splitlines()),
                 "bytes": target.stat().st_size,
                 "headings": [{"level": len(h[0]), "text": h[1].strip()} for h in headings],
-                "lean_links": [{"file": urllib.parse.unquote(l[0]), "line": int(l[1]) if l[1] else None} for l in lean_links],
+                "lean_links": [{"file": urllib.parse.unquote(lk[0]), "line": int(lk[1]) if lk[1] else None} for lk in lean_links],
             },
             "body": body,
         }
@@ -2622,7 +2623,7 @@ class PhysProofSiteEngine:
             return False, {"ok": False, "error": "validation_failed", "errors": errors, "warnings": warnings}
 
         mdx = serialize_paper_mdx(fm, body, self.repo_root)
-        existed = target.exists()
+        existed: Optional[bool] = target.exists()
         diff_preview = ""
         if existed:
             old_txt = target.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
@@ -2707,7 +2708,7 @@ class PhysProofSiteEngine:
             return False, {"ok": False, "error": "validation_failed", "errors": errors, "warnings": warnings}
 
         mdx = serialize_journal_mdx(fm, body, self.repo_root)
-        existed = target.exists()
+        existed: Optional[bool] = target.exists()
         diff_preview = ""
         if existed:
             old_txt = target.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
@@ -2796,7 +2797,7 @@ class PhysProofSiteEngine:
             """Message if name (or the ledger's name for rel_file:line) is not declared at line."""
             name = name or ledger_names.get((rel_file, line))
             src = _lean_source(rel_file) if name else None
-            if src is None:
+            if src is None or not name:
                 return None
             hits = lean_decl_lines(src, name)
             if any(abs(h - line) <= DECL_LINE_SLACK for h in hits):
@@ -2864,9 +2865,9 @@ class PhysProofSiteEngine:
                             if lc is not None and am["line"] > lc:
                                 errors.append({"file": f_rel, "kind": "anchor_line_oob", "message": f"{af}:{am['line']} exceeds file length ({lc} lines)."})
                             else:
-                                de = _decl_line_error(af, am["line"], None)
-                                if de:
-                                    errors.append({"file": f_rel, "kind": "anchor_line_mismatch", "message": de})
+                                anchor_err = _decl_line_error(af, am["line"], None)
+                                if anchor_err:
+                                    errors.append({"file": f_rel, "kind": "anchor_line_mismatch", "message": anchor_err})
                                 elif (dw := _decl_line_warning(af, am["line"])):
                                     warnings.append({"file": f_rel, "kind": "anchor_line_outside_decl", "message": dw})
 
@@ -2964,9 +2965,9 @@ class PhysProofSiteEngine:
                 if lf not in path_shards:
                     errors.append({"file": "public/data/ledger.json", "kind": "broken_anchor", "message": f"Ledger declaration file missing from static Lean snapshot: {lf}"})
                     continue
-                de = _decl_line_error(lf, ll, lname)
-                if de:
-                    errors.append({"file": "public/data/ledger.json", "kind": "ledger_line_mismatch", "message": de})
+                ledger_err = _decl_line_error(lf, ll, lname)
+                if ledger_err:
+                    errors.append({"file": "public/data/ledger.json", "kind": "ledger_line_mismatch", "message": ledger_err})
 
             self._check_vendor_provenance(errors, warnings)
 
@@ -3021,8 +3022,8 @@ class PhysProofSiteEngine:
         self,
         f_rel: str,
         body: str,
-        paper_slugs: set,
-        journal_slugs: set,
+        paper_slugs: Set[str],
+        journal_slugs: Set[str],
         path_shards: Dict[str, str],
         lean_line_count_fn: Any,
         errors: List[Dict[str, Any]],
@@ -3302,7 +3303,7 @@ class PhysProofSiteEngine:
                 start_line=nums["start_line"],
                 end_line=nums["end_line"],
                 max_lines=int(nums["max_lines"] or 250),
-                full=full_flag,
+                full=bool(full_flag),
             )
         if name == "site_list_content":
             return self.site_list_content(kind=str(args.get("kind", "all")))
@@ -3634,12 +3635,14 @@ def handle_rpc(engine: PhysProofSiteEngine, req: Dict[str, Any]) -> Tuple[int, O
 
     if not isinstance(params, dict):
         return _invalid_params("'params' must be an object.")
+    call_args: Dict[str, Any] = {}
     if method in ("tools/call", "prompts/get"):
-        call_args = params.get("arguments")
-        if call_args is None:
-            call_args = {}
-        if not isinstance(call_args, dict):
+        raw_args = params.get("arguments")
+        if raw_args is None:
+            raw_args = {}
+        if not isinstance(raw_args, dict):
             return _invalid_params("'arguments' must be an object.")
+        call_args = raw_args
 
     if method == "initialize":
         ver = str(params.get("protocolVersion", "2025-11-25"))
@@ -3950,7 +3953,7 @@ def _host_entry(host: str, port: int) -> str:
     return h if ":" in h else f"{h}:{port}"
 
 
-def build_allowed_hosts(bind_host: str, port: int) -> set:
+def build_allowed_hosts(bind_host: str, port: int) -> Set[str]:
     """Host header values the listener answers to: loopback names, the bind host, and PHYSPROOF_SITE_MCP_ALLOWED_HOSTS."""
     allowed = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
     if bind_host.strip() and bind_host.strip() not in ("0.0.0.0", "::"):
@@ -4021,7 +4024,7 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
     def _security_check(self) -> bool:
         # 1. DNS-rebinding defense: the Host header must name this listener (loopback, bind host or allowlist)
         host = (self.headers.get("Host") or "").strip().lower()
-        allowed = getattr(self.server, "allowed_hosts", set())
+        allowed: Set[str] = getattr(self.server, "allowed_hosts", set())
         default_port = 443 if getattr(self.server, "tls_enabled", False) else 80  # a Host without a port means the scheme default
         if not host or _host_entry(host, default_port) not in allowed:
             self._send_json(421, {"ok": False, "error": "invalid_host", "hint": "Set PHYSPROOF_SITE_MCP_ALLOWED_HOSTS to add host names."})
@@ -4109,7 +4112,8 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         if path == "/api/v1/search":
             q = (qs.get("q") or qs.get("query") or [""])[0]
             scope = (qs.get("scope") or ["all"])[0]
-            verdict = (qs.get("verdict") or [None])[0]
+            verdict_vals = qs.get("verdict")
+            verdict = verdict_vals[0] if verdict_vals else None
             lim_s = (qs.get("limit") or ["20"])[0]
             lim = int(lim_s) if lim_s.isdigit() else 20
             if scope == "lean_source":
@@ -4158,7 +4162,7 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         self._send_json(404, {"ok": False, "error": "not_found", "path": path})
 
     def _serve_sse(self, engine: PhysProofSiteEngine, once: bool = False) -> None:
-        sub: Optional[queue.Queue] = None
+        sub: Optional[queue.Queue[Dict[str, Any]]] = None
         if not once:
             sub = engine.broker.subscribe()
             if sub is None:
@@ -4170,7 +4174,7 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             if sub is not None:
                 engine.broker.unsubscribe(sub)
 
-    def _stream_sse(self, engine: PhysProofSiteEngine, sub: Optional[queue.Queue]) -> None:
+    def _stream_sse(self, engine: PhysProofSiteEngine, sub: Optional[queue.Queue[Dict[str, Any]]]) -> None:
         once = sub is None
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -4580,12 +4584,12 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
             def _boom(name: str, args: Dict[str, Any]) -> Tuple[bool, Dict[str, Any]]:
                 raise RuntimeError("selftest-injected failure")
 
-            engine.call_tool = _boom  # type: ignore[assignment]
+            engine.call_tool = _boom  # type: ignore[method-assign]
             try:
                 r = rpc("tools/call", {"name": "site_status", "arguments": {}})
                 _assert(r["error"]["code"] == -32603, "internal exception not mapped to -32603")
             finally:
-                engine.call_tool = orig_call_tool  # type: ignore[assignment]
+                engine.call_tool = orig_call_tool  # type: ignore[method-assign]
 
             lines = [
                 json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["x"]}),
@@ -4631,14 +4635,14 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
             for url, reason in ((f"http://127.0.0.1:{dead_port}", None), ("http://devbox.example:18436", "insecure_or_invalid_url"), ("ftp://127.0.0.1", "insecure_or_invalid_url")):
                 prev_in, prev_out, prev_url = sys.stdin, sys.stdout, os.environ.get("PHYSPROOF_SITE_MCP_URL")
                 os.environ["PHYSPROOF_SITE_MCP_URL"] = url
-                engine.call_tool = _spy  # type: ignore[assignment]
+                engine.call_tool = _spy  # type: ignore[method-assign]
                 sys.stdin, sys.stdout = io.StringIO("\n".join(lines) + "\n"), io.StringIO()
                 try:
                     serve_stdio(engine)
                     out_lines = [json.loads(x) for x in sys.stdout.getvalue().splitlines() if x.strip()]
                 finally:
                     sys.stdin, sys.stdout = prev_in, prev_out
-                    engine.call_tool = orig_call_tool  # type: ignore[assignment]
+                    engine.call_tool = orig_call_tool  # type: ignore[method-assign]
                     if prev_url is None:
                         os.environ.pop("PHYSPROOF_SITE_MCP_URL", None)
                     else:
@@ -4755,7 +4759,7 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
             phases = lr["result"]["structuredContent"]["phases"]  # type: ignore[index]
             phase_rows = list(phases.values()) if isinstance(phases, dict) else list(phases)
             tok_counts = [p[k] for p in phase_rows for k in ("open_tokens", "done_tokens") if isinstance(p, dict) and k in p]
-            _assert(tok_counts and all(isinstance(n, int) and not isinstance(n, bool) for n in tok_counts), f"ledger token counts redacted: {tok_counts[:4]!r}")
+            _assert(bool(tok_counts) and all(isinstance(n, int) and not isinstance(n, bool) for n in tok_counts), f"ledger token counts redacted: {tok_counts[:4]!r}")
             _assert(any(n > 0 for n in tok_counts), "expected non-zero ledger token counts")
             red = redact_secrets({"agent_remote_token": "x", "Authorization": "Bearer y", "api-key": "z", "open_tokens": 3, "nested": [{"password": "p", "token_count": 2}]})
             _assert(red["agent_remote_token"] == red["Authorization"] == red["api-key"] == red["nested"][0]["password"] == "***REDACTED***", "secret keys not redacted")
@@ -5264,7 +5268,7 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
 
             # The checker follows Zod: integers may be written 3.0, unknown keys are notes, not errors
             _assert(json_schema_issues(3.0, {"type": "integer", "minimum": 0}, {}, "x") == ([], []), "3.0 rejected as an integer")
-            _assert(json_schema_issues(2.5, {"type": "integer"}, {}, "x")[0] and json_schema_issues(-1, {"type": "integer", "minimum": 0}, {}, "x")[0], "integer rules not enforced")
+            _assert(bool(json_schema_issues(2.5, {"type": "integer"}, {}, "x")[0]) and bool(json_schema_issues(-1, {"type": "integer", "minimum": 0}, {}, "x")[0]), "integer rules not enforced")
             obj_schema = {"type": "object", "properties": {"a": {"type": "string", "minLength": 1}}, "required": ["a"], "additionalProperties": False}
             e_o, u_o = json_schema_issues({"a": "", "b": 1}, obj_schema, {}, "x")
             _assert(e_o == ["x.a must be a non-empty string."] and u_o == ["x.b"], f"object rules wrong: {e_o} {u_o}")
@@ -5336,7 +5340,8 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
                         urllib.request.urlopen(req, timeout=5)
                     except urllib.error.HTTPError as e:
                         _assert(e.code == code, f"{label}: expected {code}, got {e.code}")
-                        return json.loads(e.read().decode("utf-8") or "{}")
+                        err_body: Dict[str, Any] = json.loads(e.read().decode("utf-8") or "{}")
+                        return err_body
                     raise AssertionError(f"{label}: expected HTTP {code}, got 200")
 
                 # 6b'. Mandatory token, Host validation (DNS rebinding), Sec-Fetch-Site, JSON-only POST
@@ -5480,7 +5485,7 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
                     _assert("event: status" in sse_body and "data: " in sse_body, "SSE body missing status event")
 
                 # 6e'. SSE subscribers are capped, handler sockets time out, route exceptions become JSON 500s
-                _assert(MCPHTTPRequestHandler.timeout and MCPHTTPRequestHandler.timeout <= 60, "HTTP handler has no socket timeout")
+                _assert(bool(MCPHTTPRequestHandler.timeout) and MCPHTTPRequestHandler.timeout <= 60, "HTTP handler has no socket timeout")
                 capped = EventBroker(max_subscribers=2)
                 _assert(capped.subscribe() is not None and capped.subscribe() is not None and capped.subscribe() is None, "EventBroker cap not enforced")
                 prev_cap = engine.broker.max_subscribers
@@ -5497,14 +5502,14 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
                 def _status_boom() -> Tuple[bool, Dict[str, Any]]:
                     raise RuntimeError("selftest-injected failure")
 
-                engine.site_status = _status_boom  # type: ignore[assignment]
+                engine.site_status = _status_boom  # type: ignore[method-assign]
                 try:
                     urllib.request.urlopen(urllib.request.Request(f"{base}/api/v1/status", headers=auth_h), timeout=5)
                     raise AssertionError("Expected 500 for a failing route")
                 except urllib.error.HTTPError as e:
                     _assert(e.code == 500 and json.loads(e.read().decode("utf-8"))["error"] == "internal_error", f"expected JSON 500, got {e.code}")
                 finally:
-                    engine.site_status = orig_status  # type: ignore[assignment]
+                    engine.site_status = orig_status  # type: ignore[method-assign]
 
                 # 6f. Master kill switch -> 503 (environment variable and config file)
                 prev_enabled = os.environ.get("PHYSPROOF_SITE_MCP_ENABLED")

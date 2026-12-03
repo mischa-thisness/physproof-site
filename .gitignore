@@ -21,3 +21,6 @@ config.local.json
 
 # scripts/extract-early.py staging tree (removed after every run)
 .extract-staging/
+
+# Local Python virtualenv for requirements-dev.txt (ruff, mypy)
+.venv/

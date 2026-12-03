@@ -208,6 +208,10 @@ physproof-site/
 ├── .github/workflows/
 │   ├── ci.yml                      # verify (build, MCP self-test, zero-PII & secret scan) -> deploy (Cloudflare Pages, main only)
 │   └── codeql.yml                  # CodeQL code scanning (JS/TS, Python, workflows)
+├── eslint.config.js                # ESLint flat config (`npm run lint`); type check is `npm run check` (astro check)
+├── .prettierrc.json & .editorconfig # Code formatting house style (Prettier + prettier-plugin-astro)
+├── pyproject.toml                  # ruff & mypy --strict config for mcp/ and scripts/ (`npm run lint:py`)
+├── requirements-dev.txt            # Pinned Python dev tools (ruff, mypy); runtime stays stdlib-only
 ├── llms.txt                        # Repo-root AI discovery index
 ├── AGENTS.md                       # Coding-agent quick orientation
 ├── SECURITY.md                     # Threat model & vulnerability reporting

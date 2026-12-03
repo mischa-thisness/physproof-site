@@ -16,6 +16,7 @@
     "preview": "astro preview",
     "check": "astro check",
     "lint": "eslint .",
+    "lint:py": "node scripts/py.mjs -m ruff check && node scripts/py.mjs -m mypy",
     "format": "prettier --write",
     "format:check": "prettier --check .",
     "extract": "node scripts/py.mjs scripts/extract-early.py",
