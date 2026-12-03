@@ -70,6 +70,11 @@ jobs:
       - name: Check the self-hosted DOMPurify matches package-lock.json
         run: node scripts/build-visualizers.mjs --check-purify
 
+      # `astro build` does not type-check; this enforces tsconfig's strict mode
+      # over .ts, .tsx and .astro files.
+      - name: Type-check (astro check)
+        run: npm run check
+
       - name: Verify Astro static production build
         run: npm run build
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Copy, Check, Quote } from 'lucide-react';
 import { buildBibtex, buildPlainCitation } from '../lib/citation';
 

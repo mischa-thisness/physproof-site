@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X, ArrowUpRight, FileCode2, BookOpen, ScrollText } from 'lucide-react';
 import type { SearchEntry } from '../lib/site-index';
 
@@ -10,6 +10,17 @@ interface Props {
 }
 
 const MODULES_INDEX_URL = '/data/modules-index.json';
+
+/** The fields of a /data/modules-index.json module record that the palette reads. */
+interface IndexModule {
+  m: string;
+  f: string;
+  a: string;
+  l: string;
+  desc?: string;
+  decls: number;
+  v: string;
+}
 
 export default function CommandSearch({ entries, moduleCount }: Props) {
   const [open, setOpen] = useState(false);
@@ -72,7 +83,7 @@ export default function CommandSearch({ entries, moduleCount }: Props) {
       })
       .then((data) => {
         if (!Array.isArray(data?.modules)) throw new Error('malformed index payload');
-        const mapped: SearchEntry[] = data.modules.map((m: any) => ({
+        const mapped: SearchEntry[] = (data.modules as IndexModule[]).map((m) => ({
           kind: 'module',
           title: m.m,
           subtitle: `${m.l} · ${m.a} · ${m.decls} decls${m.desc ? ' — ' + m.desc : ''}`,

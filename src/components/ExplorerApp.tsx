@@ -4,8 +4,6 @@ import {
   ExternalLink,
   Copy,
   Check,
-  X,
-  ArrowRight,
   GitBranch,
   FileCode2,
   Compass,
@@ -35,6 +33,9 @@ interface ModuleEntry {
   outC: number;
   syms: string[];
 }
+
+type SortKey = 'decls' | 'inC' | 'loc' | 'name';
+const SORT_KEYS: readonly SortKey[] = ['decls', 'inC', 'loc', 'name'];
 
 interface IndexPayload {
   total: number;
@@ -242,7 +243,7 @@ export default function ExplorerApp() {
   const [query, setQuery] = useState('');
   const [area, setArea] = useState<string>('ALL');
   const [verdict, setVerdict] = useState<string>('ALL');
-  const [sortBy, setSortBy] = useState<'decls' | 'inC' | 'loc' | 'name'>('decls');
+  const [sortBy, setSortBy] = useState<SortKey>('decls');
   const [limit, setLimit] = useState(80);
   const [selected, setSelected] = useState<ModuleEntry | null>(null);
   const [targetLine, setTargetLine] = useState<number | null>(null);
@@ -515,7 +516,10 @@ export default function ExplorerApp() {
           <div className="md:col-span-3">
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={(e) => {
+                const next = SORT_KEYS.find((k) => k === e.target.value);
+                if (next) setSortBy(next);
+              }}
               aria-label="Sort modules"
               className="w-full h-9 px-2.5 bg-[var(--ground)] border border-[var(--rule)] text-xs font-mono-coord text-[var(--ink)] outline-none"
             >
