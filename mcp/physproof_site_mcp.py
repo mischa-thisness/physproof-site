@@ -42,6 +42,7 @@ import hashlib
 import hmac
 import html
 import http.server
+import io
 import json
 import os
 import pathlib
@@ -181,6 +182,25 @@ def parse_bool_arg(args: Dict[str, Any], key: str, default: bool) -> Tuple[Optio
     if isinstance(val, str) and val.strip().lower() in ("true", "false"):
         return val.strip().lower() == "true", None
     return None, f"'{key}' must be a boolean (true or false), got {val!r}."
+
+
+def parse_int_arg(args: Dict[str, Any], key: str, default: Optional[int]) -> Tuple[Optional[int], Optional[str]]:
+    """Strict integer argument: null/"" mean the default; ints, integral floats and digit strings are accepted.
+
+    LLM clients often send null for optional integers, so a bare int() would crash the dispatcher.
+    """
+    val = args.get(key)
+    if val is None or (isinstance(val, str) and not val.strip()):
+        return default, None
+    if isinstance(val, bool):
+        return None, f"'{key}' must be an integer, got {val!r}."
+    if isinstance(val, int):
+        return val, None
+    if isinstance(val, float) and val.is_integer():
+        return int(val), None
+    if isinstance(val, str) and re.fullmatch(r"[+-]?\d{1,9}", val.strip()):
+        return int(val.strip()), None
+    return None, f"'{key}' must be an integer, got {val!r}."
 
 
 def write_text_atomic(target: pathlib.Path, text: str) -> None:
@@ -1968,26 +1988,45 @@ class PhysProofSiteEngine:
     def call_tool(self, name: str, args: Dict[str, Any]) -> Tuple[bool, Dict[str, Any]]:
         if not isinstance(args, dict):
             args = {}
+
+        def _ints(spec: Dict[str, Optional[int]]) -> Tuple[Dict[str, Optional[int]], Optional[Dict[str, Any]]]:
+            vals: Dict[str, Optional[int]] = {}
+            errs: List[str] = []
+            for key, default in spec.items():
+                v, e = parse_int_arg(args, key, default)
+                if e:
+                    errs.append(e)
+                vals[key] = v
+            if errs:
+                return vals, {"ok": False, "error": "invalid_arguments", "errors": errs}
+            return vals, None
+
         if name == "site_status":
             return self.site_status()
         if name == "site_ledger":
             return self.site_ledger(section=str(args.get("section", "all")))
         if name == "site_search_corpus":
+            nums, num_err = _ints({"limit": 20})
+            if num_err:
+                return False, num_err
+            verdict = args.get("verdict")
             return self.site_search_corpus(
                 query=str(args.get("query", "")),
                 scope=str(args.get("scope", "all")),
-                verdict=args.get("verdict"),
-                limit=int(args.get("limit", 20)),
+                verdict=str(verdict) if verdict not in (None, "") else None,
+                limit=int(nums["limit"] or 20),
             )
         if name == "site_read_lean_module":
             full_flag, full_err = parse_bool_arg(args, "full", False)
-            if full_err:
-                return False, {"ok": False, "error": "invalid_arguments", "errors": [full_err]}
+            nums, num_err = _ints({"start_line": None, "end_line": None, "max_lines": 250})
+            if full_err or num_err:
+                errs = ([full_err] if full_err else []) + (num_err["errors"] if num_err else [])
+                return False, {"ok": False, "error": "invalid_arguments", "errors": errs}
             return self.site_read_lean_module(
                 module=str(args.get("module", "")),
-                start_line=args.get("start_line"),
-                end_line=args.get("end_line"),
-                max_lines=int(args.get("max_lines", 250)),
+                start_line=nums["start_line"],
+                end_line=nums["end_line"],
+                max_lines=int(nums["max_lines"] or 250),
                 full=full_flag,
             )
         if name == "site_list_content":
@@ -2007,9 +2046,12 @@ class PhysProofSiteEngine:
                 return False, {"ok": False, "error": "invalid_arguments", "errors": [cs_err]}
             return self.site_validate_content(check_shards=bool(check_shards))
         if name == "site_build":
+            nums, num_err = _ints({"timeout_seconds": 180})
+            if num_err:
+                return False, num_err
             return self.site_build(
                 target=str(args.get("target", "build")),
-                timeout_seconds=int(args.get("timeout_seconds", 180)),
+                timeout_seconds=int(nums["timeout_seconds"] or 180),
                 confirm=args.get("confirm") is True,
             )
         return False, {"ok": False, "error": "unknown_tool", "tool": name}
@@ -2288,7 +2330,9 @@ def handle_rpc(engine: PhysProofSiteEngine, req: Dict[str, Any]) -> Tuple[int, O
     method = str(req.get("method", ""))
     has_id = "id" in req
     rid = req.get("id")
-    params = req.get("params") or {}
+    params = req.get("params")
+    if params is None:
+        params = {}
 
     if not is_mcp_enabled():
         if not has_id:
@@ -2297,6 +2341,18 @@ def handle_rpc(engine: PhysProofSiteEngine, req: Dict[str, Any]) -> Tuple[int, O
 
     if method.startswith("notifications/") or not has_id:
         return 202, None
+
+    def _invalid_params(message: str) -> Tuple[int, Dict[str, Any]]:
+        return 200, {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"Invalid params: {message}"}}
+
+    if not isinstance(params, dict):
+        return _invalid_params("'params' must be an object.")
+    if method in ("tools/call", "prompts/get"):
+        call_args = params.get("arguments")
+        if call_args is None:
+            call_args = {}
+        if not isinstance(call_args, dict):
+            return _invalid_params("'arguments' must be an object.")
 
     if method == "initialize":
         ver = str(params.get("protocolVersion", "2025-11-25"))
@@ -2339,15 +2395,14 @@ def handle_rpc(engine: PhysProofSiteEngine, req: Dict[str, Any]) -> Tuple[int, O
 
     if method == "prompts/get":
         pname = str(params.get("name", ""))
-        ok, res = engine.get_prompt(pname, params.get("arguments") or {})
+        ok, res = engine.get_prompt(pname, call_args)
         if not ok:
             return 200, {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"Prompt not found: {pname}"}}
         return 200, {"jsonrpc": "2.0", "id": rid, "result": res}
 
     if method == "tools/call":
         tname = str(params.get("name", ""))
-        targs = params.get("arguments") or {}
-        ok, payload = engine.call_tool(tname, targs)
+        ok, payload = engine.call_tool(tname, call_args)
         safe_payload = redact_secrets(payload)
         return 200, {
             "jsonrpc": "2.0",
@@ -2360,6 +2415,21 @@ def handle_rpc(engine: PhysProofSiteEngine, req: Dict[str, Any]) -> Tuple[int, O
         }
 
     return 200, {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Method not found: {method}"}}
+
+
+def dispatch_rpc(engine: PhysProofSiteEngine, req: Any) -> Tuple[int, Optional[Dict[str, Any]]]:
+    """handle_rpc that never raises: an unexpected exception becomes JSON-RPC -32603 for that request only."""
+    try:
+        return handle_rpc(engine, req)
+    except Exception as exc:
+        sys.stderr.write(f"[{SERVER_NAME}] internal error handling request: {type(exc).__name__}: {exc}\n")
+        if not isinstance(req, dict) or "id" not in req:
+            return 202, None
+        return 200, {
+            "jsonrpc": "2.0",
+            "id": req.get("id"),
+            "error": {"code": -32603, "message": f"Internal error: {type(exc).__name__}"},
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -2546,6 +2616,35 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             return
         sys.stderr.write(f"[{SERVER_NAME}] {self.address_string()} - {fmt % args}\n")
 
+    def send_response(self, code: int, message: Optional[str] = None) -> None:
+        self._response_started = True
+        super().send_response(code, message)
+
+    def _guarded(self, route: Any) -> None:
+        """Run a route; an unexpected exception becomes a JSON 500 instead of a dropped connection."""
+        self._response_started = False
+        try:
+            route()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
+        except Exception as exc:
+            sys.stderr.write(f"[{SERVER_NAME}] internal error on {self.command} {self.path.split('?', 1)[0]}: {type(exc).__name__}: {exc}\n")
+            self.close_connection = True
+            if not self._response_started:
+                try:
+                    self._send_json(500, {"ok": False, "error": "internal_error", "type": type(exc).__name__})
+                except Exception:
+                    pass
+
+    def do_GET(self) -> None:
+        self._guarded(self._route_get)
+
+    def do_POST(self) -> None:
+        self._guarded(self._route_post)
+
+    def do_DELETE(self) -> None:
+        self._guarded(self._route_delete)
+
     def _send_json(self, status: int, obj: Any) -> None:
         body = json.dumps(redact_secrets(obj), ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -2600,7 +2699,7 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         except Exception as exc:
             return None, f"Invalid JSON: {exc}"
 
-    def do_GET(self) -> None:
+    def _route_get(self) -> None:
         if not self._security_check():
             return
         parsed = urllib.parse.urlsplit(self.path)
@@ -2707,7 +2806,7 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         finally:
             engine.broker.unsubscribe(sub)
 
-    def do_POST(self) -> None:
+    def _route_post(self) -> None:
         if not self._security_check():
             return
         parsed = urllib.parse.urlsplit(self.path)
@@ -2720,7 +2819,7 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if path == "/mcp":
-            status, resp = handle_rpc(engine, body)
+            status, resp = dispatch_rpc(engine, body)
             if resp is None:
                 self._send_empty(status)
             else:
@@ -2738,12 +2837,8 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if path == "/api/v1/build":
-            ok, payload = engine.site_build(
-                target=str(body.get("target", "build")),
-                timeout_seconds=int(body.get("timeout_seconds", 180)),
-                confirm=body.get("confirm") is True,
-            )
-            status = 200 if ok else (400 if payload.get("error") in ("confirmation_required", "invalid_target") else 500)
+            ok, payload = engine.call_tool("site_build", body)
+            status = 200 if ok else (400 if payload.get("error") in ("confirmation_required", "invalid_target", "invalid_arguments") else 500)
             self._send_json(status, payload)
             return
 
@@ -2755,7 +2850,7 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
 
         self._send_json(404, {"ok": False, "error": "not_found", "path": path})
 
-    def do_DELETE(self) -> None:
+    def _route_delete(self) -> None:
         if not self._security_check():
             return
         if self.path.rstrip("/") == "/mcp":
@@ -2818,9 +2913,17 @@ def serve_stdio(engine: PhysProofSiteEngine) -> int:
             sys.stdout.flush()
             continue
 
-        _, resp = handle_rpc(engine, req)
+        _, resp = dispatch_rpc(engine, req)
         if resp is not None:
-            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            try:
+                out = json.dumps(resp, ensure_ascii=False)
+            except Exception as exc:
+                out = json.dumps({
+                    "jsonrpc": "2.0",
+                    "id": req.get("id") if isinstance(req, dict) else None,
+                    "error": {"code": -32603, "message": f"Internal error: {type(exc).__name__}"},
+                })
+            sys.stdout.write(out + "\n")
             sys.stdout.flush()
     return 0
 
@@ -2900,6 +3003,82 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             _assert(st_p == 200 and r_p is not None and r_p["result"] == {}, "ping failed")
 
         check("MCP initialize (2024-11-05..2026-01-26), notifications/initialized & ping", t_init)
+
+        # 1b. Malformed params/arguments yield JSON-RPC errors instead of killing the server
+        def t_malformed() -> None:
+            def rpc(method: str, params: Any) -> Dict[str, Any]:
+                st, r = dispatch_rpc(engine, {"jsonrpc": "2.0", "id": 9, "method": method, "params": params})
+                _assert(st == 200 and r is not None and r.get("id") == 9, f"{method} with {params!r} gave no response")
+                return r  # type: ignore[return-value]
+
+            for bad in (["site_status"], "site_status", 7):
+                _assert(rpc("tools/call", bad)["error"]["code"] == -32602, f"non-object params {bad!r} not rejected")
+            for bad_args in (["x"], "limit=3", 3):
+                r = rpc("tools/call", {"name": "site_search_corpus", "arguments": bad_args})
+                _assert(r["error"]["code"] == -32602, f"non-object arguments {bad_args!r} not rejected")
+                r = rpc("prompts/get", {"name": "audit_paper", "arguments": bad_args})
+                _assert(r["error"]["code"] == -32602, f"non-object prompt arguments {bad_args!r} not rejected")
+            # null / "" mean "use the default"
+            null_calls = [
+                ("site_search_corpus", {"query": "StonesTheorem", "scope": "modules", "limit": None}),
+                ("site_search_corpus", {"query": "StonesTheorem", "scope": "modules", "limit": ""}),
+                ("site_read_lean_module", {"module": "PhysProof.Targets.YangMillsMassGap", "start_line": None, "end_line": None, "max_lines": None}),
+                ("site_read_lean_module", {"module": "PhysProof.Targets.YangMillsMassGap", "start_line": "2", "end_line": 4.0}),
+            ]
+            for tname, targs in null_calls:
+                r = rpc("tools/call", {"name": tname, "arguments": targs})
+                _assert(r["result"]["isError"] is False, f"{tname} rejected default-valued integers {targs!r}")
+            r = rpc("tools/call", {"name": "site_read_lean_module", "arguments": {"module": "PhysProof.Targets.YangMillsMassGap", "start_line": "2", "end_line": 4.0}})
+            sc = r["result"]["structuredContent"]
+            _assert(sc["start_line"] == 2 and sc["end_line"] == 4, "numeric strings/integral floats not coerced")
+            # non-numeric values are validation errors, not crashes
+            bad_calls = [
+                ("site_search_corpus", {"query": "x", "limit": "abc"}),
+                ("site_search_corpus", {"query": "x", "limit": [1]}),
+                ("site_read_lean_module", {"module": "PhysProof.Targets.YangMillsMassGap", "start_line": "one"}),
+                ("site_read_lean_module", {"module": "PhysProof.Targets.YangMillsMassGap", "max_lines": {"n": 1}}),
+                ("site_build", {"target": "build", "timeout_seconds": "soon", "confirm": True}),
+                ("site_build", {"target": "build", "timeout_seconds": True}),
+            ]
+            for tname, targs in bad_calls:
+                r = rpc("tools/call", {"name": tname, "arguments": targs})
+                sc = r["result"]["structuredContent"]
+                _assert(r["result"]["isError"] is True and sc["error"] == "invalid_arguments", f"{tname} accepted {targs!r}")
+
+            # An unexpected exception inside a tool becomes -32603 and the stdio loop keeps serving
+            orig_call_tool = engine.call_tool
+
+            def _boom(name: str, args: Dict[str, Any]) -> Tuple[bool, Dict[str, Any]]:
+                raise RuntimeError("selftest-injected failure")
+
+            engine.call_tool = _boom  # type: ignore[assignment]
+            try:
+                r = rpc("tools/call", {"name": "site_status", "arguments": {}})
+                _assert(r["error"]["code"] == -32603, "internal exception not mapped to -32603")
+            finally:
+                engine.call_tool = orig_call_tool  # type: ignore[assignment]
+
+            lines = [
+                json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["x"]}),
+                json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "site_search_corpus", "arguments": {"query": "x", "limit": None}}}),
+                json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "site_search_corpus", "arguments": {"query": "x", "limit": "abc"}}}),
+                "{not json",
+                json.dumps({"jsonrpc": "2.0", "id": 4, "method": "ping"}),
+            ]
+            prev_in, prev_out, prev_url = sys.stdin, sys.stdout, os.environ.pop("PHYSPROOF_SITE_MCP_URL", None)
+            sys.stdin, sys.stdout = io.StringIO("\n".join(lines) + "\n"), io.StringIO()
+            try:
+                serve_stdio(engine)
+                out_lines = [json.loads(x) for x in sys.stdout.getvalue().splitlines() if x.strip()]
+            finally:
+                sys.stdin, sys.stdout = prev_in, prev_out
+                if prev_url is not None:
+                    os.environ["PHYSPROOF_SITE_MCP_URL"] = prev_url
+            _assert(len(out_lines) == 5, f"stdio loop stopped early: {len(out_lines)} responses")
+            _assert(out_lines[0]["error"]["code"] == -32602 and out_lines[3]["error"]["code"] == -32700, "stdio error codes wrong")
+            _assert(out_lines[4]["id"] == 4 and out_lines[4]["result"] == {}, "stdio loop did not survive malformed input")
+
+        check("Malformed params/arguments (null, string, list) return JSON-RPC errors; stdio loop survives", t_malformed)
 
         # 2. Tools, Resources, Prompts discovery
         def t_catalogs() -> None:
