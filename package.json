@@ -30,8 +30,9 @@
     "mcp:http": "node scripts/py.mjs mcp/physproof_site_mcp.py --http --port 18436",
     "mcp:test": "node scripts/py.mjs mcp/physproof_site_mcp.py --self-test",
     "mcp:sync-schemas": "astro sync && node scripts/py.mjs mcp/physproof_site_mcp.py --sync-schemas",
+    "test:py": "node scripts/py.mjs -m unittest discover -s mcp/tests -v",
     "test:extract": "node scripts/py.mjs scripts/extract-early.py --self-test",
-    "verify": "node scripts/build-visualizers.mjs --check-purify && npm run check && npm run lint && npm run check:data && npm test && npm run build && npm run check:csp && npm run check:links && npm run test:extract && npm run mcp:test && npm run check:privacy"
+    "verify": "node scripts/build-visualizers.mjs --check-purify && npm run check && npm run lint && npm run check:data && npm test && npm run build && npm run check:csp && npm run check:links && npm run test:extract && npm run test:py && npm run check:privacy"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.0",

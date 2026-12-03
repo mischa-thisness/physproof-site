@@ -195,6 +195,7 @@ physproof-site/
 │   └── _redirects                  # 301/302s from v1 routes (/awareness, /glossary, /labs, ...) used by old links and the vendored bundles
 ├── mcp/
 │   ├── physproof_site_mcp.py       # Zero-dependency Python 3.9+ stdlib Stdio/HTTP MCP + REST + OpenAPI + SSE
+│   ├── tests/                      # stdlib unittest suite (`npm run test:py`; includes the self-test)
 │   ├── content-schemas/            # Committed copy of the Zod-generated frontmatter JSON Schemas (`npm run mcp:sync-schemas`)
 │   └── README.md                   # MCP setup, schemas, curl recipes & guardrails
 ├── skills/

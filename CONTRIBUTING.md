@@ -22,7 +22,9 @@ npm ci
 npm run dev
 
 # 3. Validate all MDX schemas, Lean anchor links, KaTeX delimiters & JSON shards
+#    (the MCP self-test), then the MCP unit tests in mcp/tests, which include it
 npm run mcp:test
+npm run test:py
 
 # 4. Type-check .ts/.tsx/.astro under tsconfig's strict mode (astro check),
 #    then lint (typescript-eslint, React hook rules, eslint-plugin-astro)
@@ -75,7 +77,7 @@ Always preview writes with `dry_run: true` first, then run `site_validate_conten
 
 `.github/workflows/ci.yml` builds, checks and deploys; `.github/workflows/codeql.yml` runs CodeQL code scanning (JavaScript/TypeScript, Python and the workflow files) on pushes to `main`, pull requests and weekly, and never touches the deploy. `ci.yml` has four jobs:
 
-1. **`verify`** runs on every pull request and on every push to `main`: `npm ci`, the `astro check` type check, ESLint, ruff and `mypy --strict`, the `public/data` contract, the vitest suite, the Astro build, the `dist/` output checks, the Python/Node syntax checks, the MCP self-test, the zero-PII & secret scan (`scripts/privacy-scan.py`) and a check that `public/vendor/purify.min.js` is the DOMPurify version in `package-lock.json`. It references no secrets. On `main` it finishes by uploading `dist/` as the `verified-dist` artifact.
+1. **`verify`** runs on every pull request and on every push to `main`: `npm ci`, the `astro check` type check, ESLint, ruff and `mypy --strict`, the `public/data` contract, the vitest suite, the Astro build, the `dist/` output checks, the Python/Node syntax checks, the MCP unit tests and self-test, the zero-PII & secret scan (`scripts/privacy-scan.py`) and a check that `public/vendor/purify.min.js` is the DOMPurify version in `package-lock.json`. It references no secrets. On `main` it finishes by uploading `dist/` as the `verified-dist` artifact.
 2. **`deploy`** has `needs: verify`, so a failing check blocks the release. It checks out no code and runs no install or build; it downloads `verified-dist` and publishes exactly those files with the `wrangler` version locked in `package-lock.json` (an exact devDependency that `verify` reads and passes on). It is the only job that receives `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`, and it runs in the `production` environment.
 3. **`verify-windows`** repeats the build and the extractor and MCP self-tests on `windows-latest` (the MCP server has Windows-only code paths, and `scripts/py.mjs` picks a different interpreter there). It is not a prerequisite of `deploy`, which publishes the Linux `verify` build.
 4. **`audit`** runs `npm audit --omit=dev --audit-level=high` against `package-lock.json`. It is not yet a prerequisite of `deploy`, because the current Astro 5 lockfile carries advisories that are only fixed in a later Astro major; make it one (`needs: [verify, audit]`) once it passes on `main`.
@@ -91,7 +93,7 @@ Maintainer setup (GitHub repository settings, one time): create the `production`
 ## Pull Request Checklist
 
 - [ ] `npm run verify` passes (or at least `npm run build` completes with 0 errors and all routes build cleanly).
-- [ ] `npm run mcp:test` passes (`ALL n/n SELF-TESTS PASSED`).
+- [ ] `npm run test:py` passes (MCP unit tests plus the self-test, `ALL n/n SELF-TESTS PASSED`) and `npm test` passes (vitest).
 - [ ] No personal file paths, emails, hostnames, or secrets were introduced (`npm run check:privacy` passes). Local secrets belong in git-ignored files such as `.env.local` or `.dev.vars`, never in tracked files.
 - [ ] `.github/workflows/ci.yml` (`verify` gate, then `deploy` of the verified `dist/`) and Cloudflare Pages static headers remain intact.
 - [ ] Any new Flagship Paper or Era Journal chapter passes `site_validate_content` with 0 errors (valid Zod frontmatter, consistent honest-debt verdict, valid Lean anchors, balanced KaTeX math).

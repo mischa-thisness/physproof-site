@@ -19,4 +19,10 @@ quote-style = "double"
 # 3.9, and annotations stay strings (`from __future__ import annotations`).
 python_version = "3.10"
 strict = true
-files = ["mcp/physproof_site_mcp.py", "scripts/extract-early.py", "scripts/privacy-scan.py"]
+files = [
+  "mcp/physproof_site_mcp.py",
+  "mcp/tests/test_physproof_site_mcp.py",
+  "scripts/extract-early.py",
+  "scripts/privacy-scan.py",
+]
+mypy_path = "mcp"  # the tests import physproof_site_mcp the way unittest discovery does

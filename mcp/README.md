@@ -163,4 +163,7 @@ curl -N -H "$AUTH" http://127.0.0.1:18436/api/v1/events
 
 ```bash
 npm run mcp:test   # or: python3 mcp/physproof_site_mcp.py --self-test (python / py -3 on Windows)
+npm run test:py    # unittest suite in mcp/tests (includes the self-test); what CI runs
 ```
+
+  The self-test runs every check and reports each failure before exiting 1. `mcp/tests/` adds stdlib `unittest` cases: frontmatter parse/serialize round-trips over every committed MDX file, malformed arguments, the stdio loop with `null` and string arguments, and `site_ledger` output types.

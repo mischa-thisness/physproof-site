@@ -60,6 +60,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -4508,10 +4509,18 @@ def run_self_test(repo_root: pathlib.Path) -> int:
 def _run_self_test_suite(repo_root: pathlib.Path) -> int:
     print(f"Running isolated self-test for {SERVER_NAME} v{SERVER_VERSION}...")
     passed = 0
+    failed: List[str] = []
 
     def check(label: str, fn: Any) -> None:
+        # Every check runs and is reported; one failure no longer hides the rest.
         nonlocal passed
-        fn()
+        try:
+            fn()
+        except Exception as exc:
+            failed.append(label)
+            print(f"  [FAIL] {label}: {type(exc).__name__}: {exc}")
+            traceback.print_exc(file=sys.stderr)
+            return
         passed += 1
         print(f"  [PASS] {label}")
 
@@ -4753,7 +4762,10 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
             ok, st = engine.site_status()
             _assert(ok and st["counts"]["flagship_papers"] >= 8 and st["counts"]["lean_modules"] > 1000, "site_status mismatch")
             ok, ld = engine.site_ledger("epistemic")
-            _assert(ok and ld["epistemic"]["done_total"] == 650, "site_ledger mismatch")
+            ep_file = json.loads((repo_root / "public" / "data" / "ledger.json").read_text(encoding="utf-8"))["epistemic"]
+            ep = ld["epistemic"] if ok else {}
+            _assert(ep == ep_file, "site_ledger('epistemic') differs from public/data/ledger.json")
+            _assert(ep["done_total"] == ep["genuine"] + ep["axiom_discharged"] + ep["specified"], "ledger done_total is not genuine + axiom_discharged + specified")
             # Ledger counts such as open_tokens / done_tokens survive the MCP redaction pass as integers
             _, lr = handle_rpc(engine, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "site_ledger", "arguments": {"section": "phases"}}})
             phases = lr["result"]["structuredContent"]["phases"]  # type: ignore[index]
@@ -4771,7 +4783,8 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
             ok, lc = engine.site_list_content("all")
             _assert(ok and len(lc["papers"]) >= 8 and len(lc["journal"]) >= 10, "site_list_content mismatch")
             ok, rc = engine.site_read_content("papers", "yang-mills-frontier")
-            _assert(ok and rc["frontmatter"]["number"] == "02" and len(rc["body"]) > 200, "site_read_content failed")
+            fm_file, _, _ = parse_frontmatter((tmp_root / "src" / "content" / "papers" / "yang-mills-frontier.mdx").read_text(encoding="utf-8"))
+            _assert(ok and rc["frontmatter"] == fm_file and len(rc["body"]) > 200, "site_read_content does not match the MDX file")
 
         check("Read tools: status, ledger, search_corpus, read_lean_module, list_content, read_content", t_reads)
 
@@ -5540,7 +5553,11 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
 
         check("Live HTTP /mcp, /openapi.json, /.well-known/agent.json, /api/v1/*, SSE & security guardrails", t_http_and_security)
 
-    print(f"ALL {passed}/{passed} SELF-TESTS PASSED (real repository untouched).")
+    total = passed + len(failed)
+    if failed:
+        print(f"{len(failed)}/{total} SELF-TESTS FAILED (real repository untouched): " + "; ".join(failed))
+        return 1
+    print(f"ALL {passed}/{total} SELF-TESTS PASSED (real repository untouched).")
     return 0
 
 

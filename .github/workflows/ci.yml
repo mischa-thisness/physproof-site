@@ -118,7 +118,7 @@ jobs:
 
       - name: Syntax-check Python & Node scripts
         run: |
-          python3 -m py_compile mcp/physproof_site_mcp.py scripts/extract-early.py scripts/privacy-scan.py
+          python3 -m py_compile mcp/physproof_site_mcp.py mcp/tests/test_physproof_site_mcp.py scripts/extract-early.py scripts/privacy-scan.py
           node --check scripts/build-visualizers.mjs
           node --check scripts/check-csp.mjs
           node --check scripts/check-links.mjs
@@ -128,8 +128,11 @@ jobs:
       - name: Self-test the extractor's public-data allowlist and leak guard
         run: npm run test:extract
 
-      - name: Run isolated MCP & content validation self-test
-        run: npm run mcp:test
+      # mcp/tests (unittest): frontmatter round-trip over every MDX file,
+      # malformed arguments, the stdio loop, ledger output, and the embedded
+      # isolated self-test (`npm run mcp:test`).
+      - name: Run MCP unit tests and isolated content validation self-test
+        run: npm run test:py
 
       # Personal paths, hostnames, e-mails, credential formats and secret file
       # names (.env.*, .dev.vars, *.pem, ...). Run it locally the same way.
@@ -179,8 +182,11 @@ jobs:
       - name: Self-test the extractor's public-data allowlist and leak guard
         run: npm run test:extract
 
-      - name: Run isolated MCP & content validation self-test
-        run: npm run mcp:test
+      # mcp/tests (unittest): frontmatter round-trip over every MDX file,
+      # malformed arguments, the stdio loop, ledger output, and the embedded
+      # isolated self-test (`npm run mcp:test`).
+      - name: Run MCP unit tests and isolated content validation self-test
+        run: npm run test:py
 
   # Known advisories in the packages that end up in the built site. Reads only
   # package-lock.json (no install, no secrets). Deliberately not in deploy's
