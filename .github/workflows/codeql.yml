@@ -1,0 +1,64 @@
+name: CodeQL
+
+# Static analysis of the site's TypeScript/JavaScript (islands, build scripts),
+# the Python MCP server and extractor, and the workflow files themselves.
+# Results appear under Security -> Code scanning. This workflow never sees a
+# deploy secret and does not gate the deploy in ci.yml.
+#
+# Actions are pinned to full commit SHAs; the trailing comment names the
+# release. Dependabot updates both together.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          # Generated and vendored output (public/data, public/api, minified
+          # visualizer bundles) is not source and would only add noise.
+          config: |
+            paths-ignore:
+              - public/data
+              - public/api
+              - public/vendor
+              - public/atlas
+              - public/argon
+              - dist
+              - node_modules
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

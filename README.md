@@ -201,7 +201,8 @@ physproof-site/
 │   └── build-visualizers.mjs       # Optional esbuild bundler for 2D Atlas & 3D Argon
 ├── .github/dependabot.yml          # Weekly grouped npm & GitHub Actions update PRs
 ├── .github/workflows/
-│   └── ci.yml                      # verify (build, MCP self-test, zero-PII & secret scan) -> deploy (Cloudflare Pages, main only)
+│   ├── ci.yml                      # verify (build, MCP self-test, zero-PII & secret scan) -> deploy (Cloudflare Pages, main only)
+│   └── codeql.yml                  # CodeQL code scanning (JS/TS, Python, workflows)
 ├── llms.txt                        # Repo-root AI discovery index
 ├── AGENTS.md                       # Coding-agent quick orientation
 ├── SECURITY.md                     # Threat model & vulnerability reporting

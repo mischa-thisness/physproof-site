@@ -42,7 +42,7 @@ Always preview writes with `dry_run: true` first, then run `site_validate_conten
 
 ## CI & Production Deploy
 
-`.github/workflows/ci.yml` is the only workflow. It has three jobs:
+`.github/workflows/ci.yml` builds, checks and deploys; `.github/workflows/codeql.yml` runs CodeQL code scanning (JavaScript/TypeScript, Python and the workflow files) on pushes to `main`, pull requests and weekly, and never touches the deploy. `ci.yml` has three jobs:
 
 1. **`verify`** runs on every pull request and on every push to `main`: `npm ci`, the Astro build, the `dist/` output checks, the Python/Node syntax checks, the MCP self-test, the zero-PII & secret scan (`scripts/privacy-scan.py`) and a check that `public/vendor/purify.min.js` is the DOMPurify version in `package-lock.json`. It references no secrets. On `main` it finishes by uploading `dist/` as the `verified-dist` artifact.
 2. **`deploy`** has `needs: verify`, so a failing check blocks the release. It checks out no code and runs no install or build; it downloads `verified-dist` and publishes exactly those files with the `wrangler` version locked in `package-lock.json` (an exact devDependency that `verify` reads and passes on). It is the only job that receives `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`, and it runs in the `production` environment.
@@ -54,7 +54,7 @@ When changing the workflow: keep every `uses:` pinned to a full commit SHA with 
 
 Dependency updates: `.github/dependabot.yml` opens weekly grouped pull requests for npm packages and for the pinned actions. They go through `verify` like any other change. A `dompurify` bump fails the DOMPurify check until `node scripts/build-visualizers.mjs --purify-only` (needs no PhysProof-early checkout) is run on the branch and `public/vendor/` is committed.
 
-Maintainer setup (GitHub repository settings, one time): create the `production` environment restricted to the `main` branch, store the two Cloudflare secrets as environment secrets there instead of repository secrets, and require the `verify` status check on `main`. Until that is done the workflow still works with repository secrets.
+Maintainer setup (GitHub repository settings, one time): create the `production` environment restricted to the `main` branch, store the two Cloudflare secrets as environment secrets there instead of repository secrets, and require the `verify` status check on `main`. Until that is done the workflow still works with repository secrets. Under Code security, enable Dependabot alerts and security updates, and leave CodeQL "default setup" off (it conflicts with `codeql.yml`).
 
 ## Pull Request Checklist
 
