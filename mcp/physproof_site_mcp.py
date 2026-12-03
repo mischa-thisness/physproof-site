@@ -793,14 +793,22 @@ def check_mdx_body_safety(body: str) -> List[str]:
 # SSE Broadcaster for Real-Time HTTP Event Stream (/api/v1/events)
 # ---------------------------------------------------------------------------
 
+SSE_MAX_SUBSCRIBERS = 8
+
+
 class EventBroker:
-    def __init__(self) -> None:
+    def __init__(self, max_subscribers: int = SSE_MAX_SUBSCRIBERS) -> None:
         self._lock = threading.Lock()
         self._subscribers: List[queue.Queue] = []
+        # Each SSE subscriber pins one handler thread, so the count is capped.
+        self.max_subscribers = max_subscribers
 
-    def subscribe(self) -> queue.Queue:
+    def subscribe(self) -> Optional[queue.Queue]:
+        """Register a subscriber queue, or return None when max_subscribers are already connected."""
         q: queue.Queue = queue.Queue(maxsize=64)
         with self._lock:
+            if len(self._subscribers) >= self.max_subscribers:
+                return None
             self._subscribers.append(q)
         return q
 
@@ -2610,6 +2618,9 @@ class ThreadingMCPHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer
 
 class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    # Socket timeout for reads (request line, headers, body) and idle keep-alive connections, so a
+    # slow or stalled client cannot pin a handler thread. SSE writes keepalives every 15 s, well inside it.
+    timeout = 30
 
     def log_message(self, fmt: str, *args: Any) -> None:
         if os.environ.get("PHYSPROOF_SITE_MCP_QUIET") == "1":
@@ -2773,6 +2784,20 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         self._send_json(404, {"ok": False, "error": "not_found", "path": path})
 
     def _serve_sse(self, engine: PhysProofSiteEngine, once: bool = False) -> None:
+        sub: Optional[queue.Queue] = None
+        if not once:
+            sub = engine.broker.subscribe()
+            if sub is None:
+                self._send_json(503, {"ok": False, "error": "too_many_subscribers", "max": engine.broker.max_subscribers})
+                return
+        try:
+            self._stream_sse(engine, sub)
+        finally:
+            if sub is not None:
+                engine.broker.unsubscribe(sub)
+
+    def _stream_sse(self, engine: PhysProofSiteEngine, sub: Optional[queue.Queue]) -> None:
+        once = sub is None
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
@@ -2787,10 +2812,10 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
         except Exception:
             return
-        if once:
+        if sub is None:
             return
 
-        sub = engine.broker.subscribe()
+        self.close_connection = True
         try:
             while True:
                 try:
@@ -2803,8 +2828,6 @@ class MCPHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
                     self.wfile.flush()
         except Exception:
             pass
-        finally:
-            engine.broker.unsubscribe(sub)
 
     def _route_post(self) -> None:
         if not self._security_check():
@@ -3420,6 +3443,33 @@ def run_self_test(repo_root: pathlib.Path) -> int:
                     _assert("text/event-stream" in (resp.headers.get("Content-Type") or ""), "SSE content-type wrong")
                     sse_body = resp.read().decode("utf-8")
                     _assert("event: status" in sse_body and "data: " in sse_body, "SSE body missing status event")
+
+                # 6e'. SSE subscribers are capped, handler sockets time out, route exceptions become JSON 500s
+                _assert(MCPHTTPRequestHandler.timeout and MCPHTTPRequestHandler.timeout <= 60, "HTTP handler has no socket timeout")
+                capped = EventBroker(max_subscribers=2)
+                _assert(capped.subscribe() is not None and capped.subscribe() is not None and capped.subscribe() is None, "EventBroker cap not enforced")
+                prev_cap = engine.broker.max_subscribers
+                engine.broker.max_subscribers = 0
+                try:
+                    urllib.request.urlopen(urllib.request.Request(f"{base}/api/v1/events", headers=auth_h), timeout=5)
+                    raise AssertionError("Expected 503 when SSE subscriber cap is reached")
+                except urllib.error.HTTPError as e:
+                    _assert(e.code == 503, f"expected 503 at SSE cap, got {e.code}")
+                finally:
+                    engine.broker.max_subscribers = prev_cap
+                orig_status = engine.site_status
+
+                def _status_boom() -> Tuple[bool, Dict[str, Any]]:
+                    raise RuntimeError("selftest-injected failure")
+
+                engine.site_status = _status_boom  # type: ignore[assignment]
+                try:
+                    urllib.request.urlopen(urllib.request.Request(f"{base}/api/v1/status", headers=auth_h), timeout=5)
+                    raise AssertionError("Expected 500 for a failing route")
+                except urllib.error.HTTPError as e:
+                    _assert(e.code == 500 and json.loads(e.read().decode("utf-8"))["error"] == "internal_error", f"expected JSON 500, got {e.code}")
+                finally:
+                    engine.site_status = orig_status  # type: ignore[assignment]
 
                 # 6f. Master kill switch -> 503
                 os.environ["PHYSPROOF_SITE_MCP_ENABLED"] = "false"
