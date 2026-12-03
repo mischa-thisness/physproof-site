@@ -514,8 +514,11 @@ def run_process_tree(cmd: List[str], cwd: str, env: Dict[str, str], timeout: flo
 _YAML_KEY_RE = re.compile(r"""^([A-Za-z_$][A-Za-z0-9_$-]*|"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')[ \t]*:(?:[ \t]+(.*)|[ \t]*)$""")
 _YAML_BLOCK_HEADER_RE = re.compile(r"([|>])(?:([1-9])([+-])?|([+-])([1-9])?)?")
 _YAML_PLAIN_KEY_RE = re.compile(r"[A-Za-z_$][A-Za-z0-9_$-]*")
-_YAML_INT_RE = re.compile(r"[-+]?[0-9][0-9_]*")
-_YAML_FLOAT_RE = re.compile(r"[-+]?(?:[0-9][0-9_]*(?:\.[0-9_]*)?(?:[eE][-+]?[0-9]+)?|\.[0-9_]+(?:[eE][-+]?[0-9]+)?)")
+# js-yaml 4 (YAML 1.2 core schema) reads 1_000 and -.5 as strings, so these accept no underscores
+# and a leading-dot float takes no sign.
+_YAML_INT_RE = re.compile(r"[-+]?[0-9]+")
+_YAML_FLOAT_RE = re.compile(r"[-+]?[0-9]+(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?|\.[0-9]+(?:[eE][-+]?[0-9]+)?")
+_YAML_RADIX_DIGITS = {16: re.compile(r"[0-9a-fA-F]+"), 8: re.compile(r"[0-7]+"), 2: re.compile(r"[01]+")}
 _YAML_UNTERMINATED = "unterminated quoted scalar"
 
 
@@ -651,15 +654,12 @@ def _parse_yaml_scalar(raw: str) -> Any:
     if s in ("null", "Null", "NULL", "~"):
         return None
     if _YAML_INT_RE.fullmatch(s):
-        return int(s.replace("_", ""))
+        return int(s)
     for prefix, base in (("0x", 16), ("0o", 8), ("0b", 2)):
-        if s.lower().startswith(prefix):
-            try:
-                return int(s[2:].replace("_", ""), base)
-            except ValueError:
-                break
+        if s.lower().startswith(prefix) and _YAML_RADIX_DIGITS[base].fullmatch(s[2:]):
+            return int(s[2:], base)
     if _YAML_FLOAT_RE.fullmatch(s):
-        return float(s.replace("_", ""))
+        return float(s)
     low = s.lower()
     if low in (".inf", "+.inf"):
         return float("inf")
@@ -5187,6 +5187,9 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
             ):
                 _, _, bad_errs = parse_frontmatter(f"---\n{bad}---\n")
                 _assert(any(needle in e for e in bad_errs), f"invalid YAML {bad!r} not reported: {bad_errs}")
+            # Numbers resolve as js-yaml 4 does: no digit separators, no sign on a leading-dot float
+            for raw, want in (("1_000", "1_000"), ("0x1_F", "0x1_F"), ("-.5", "-.5"), ("0x1F", 31), (".5", 0.5), ("-2e3", -2000.0)):
+                _assert(_parse_yaml_scalar(raw) == want, f"scalar {raw!r} resolved to {_parse_yaml_scalar(raw)!r}, js-yaml gives {want!r}")
 
             # Validators follow Zod: fractional order, empty strings and an empty anchor list are valid
             ok_rc, rc = engine.site_read_content("papers", "yang-mills-frontier")
