@@ -227,9 +227,12 @@ export default function ExplorerApp() {
   const [targetLine, setTargetLine] = useState<number | null>(null);
   const [sourceText, setSourceText] = useState<string | null>(null);
   const [sourceLoading, setSourceLoading] = useState(false);
-  const [sourceWindow, setSourceWindow] = useState<{ start: number; end: number }>({ start: 1, end: 360 });
+  // User-driven window changes ("load earlier/next", "expand all"), tagged with the
+  // module/line they were made for so a new selection falls back to the derived default.
+  const [windowOverride, setWindowOverride] = useState<{ key: string; start: number; end: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const chunkCache = useRef<Map<string, Record<string, string>>>(new Map());
+  const sourceScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetch('/data/modules-index.json')
@@ -307,13 +310,6 @@ export default function ExplorerApp() {
     };
   }, [selected]);
 
-  // Auto-scroll to highlighted line
-  useEffect(() => {
-    if (!sourceText || !targetLine) return;
-    const el = document.getElementById(`lean-line-${targetLine}`);
-    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [sourceText, targetLine]);
-
   const filtered = useMemo(() => {
     if (!data) return [];
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -360,25 +356,49 @@ export default function ExplorerApp() {
 
   const lines = useMemo(() => (sourceText ? sourceText.split('\n') : []), [sourceText]);
 
-  // Keep large Lean files (e.g. StonesTheorem.lean ~5k LOC) instant (<15ms) via windowed slice
-  useEffect(() => {
+  // Keep large Lean files (e.g. StonesTheorem.lean ~5k LOC) instant (<15ms) via windowed slice.
+  // The default window is derived during render from (lines, targetLine), so the target row
+  // already exists in the same commit that delivers the source text.
+  const windowKey = `${selected?.f ?? ''}|${lines.length}|${targetLine ?? ''}`;
+  const defaultWindow = useMemo(() => {
     const total = lines.length;
-    if (total === 0) return;
+    if (total === 0) return { start: 1, end: 360 };
     if (targetLine && targetLine > 0) {
-      const start = Math.max(1, targetLine - 140);
-      const end = Math.min(total, targetLine + 220);
-      setSourceWindow({ start, end });
-    } else {
-      setSourceWindow({ start: 1, end: Math.min(total, 360) });
+      const t = Math.min(targetLine, total);
+      return { start: Math.max(1, t - 140), end: Math.min(total, t + 220) };
     }
-  }, [lines.length, targetLine, selected?.f]);
+    return { start: 1, end: Math.min(total, 360) };
+  }, [lines.length, targetLine]);
+  const sourceWindow =
+    windowOverride && windowOverride.key === windowKey ? windowOverride : defaultWindow;
+  const setSourceWindow = (
+    next: { start: number; end: number } | ((w: { start: number; end: number }) => { start: number; end: number })
+  ) => {
+    const w = typeof next === 'function' ? next(sourceWindow) : next;
+    setWindowOverride({ key: windowKey, start: w.start, end: w.end });
+  };
 
   const visibleSlice = useMemo(() => {
     if (lines.length === 0) return [];
     const s = Math.max(1, sourceWindow.start);
     const e = Math.min(lines.length, sourceWindow.end);
     return lines.slice(s - 1, e).map((text, offset) => ({ lineNo: s + offset, text }));
-  }, [lines, sourceWindow]);
+  }, [lines, sourceWindow.start, sourceWindow.end]);
+
+  // Auto-scroll to the highlighted line once its row has been rendered. Runs after the
+  // commit that renders the derived window, and only when the source or target changes,
+  // so "load earlier/next" does not yank the view back.
+  useEffect(() => {
+    if (sourceLoading || !sourceText || !targetLine) return;
+    const container = sourceScrollRef.current;
+    const row = document.getElementById(`lean-line-${targetLine}`);
+    if (!container || !row) return;
+    const cRect = container.getBoundingClientRect();
+    const rRect = row.getBoundingClientRect();
+    container.scrollTop += rRect.top - cRect.top - (cRect.height - rRect.height) / 2;
+    // Bring the drawer itself on screen too (no-op for the container once centred).
+    row.scrollIntoView({ block: 'nearest' });
+  }, [sourceText, targetLine, sourceLoading]);
 
   return (
     <div className="space-y-6">
@@ -641,7 +661,7 @@ export default function ExplorerApp() {
                   )}
                 </div>
 
-                <div className="max-h-[54vh] overflow-auto font-mono-coord text-xs leading-relaxed">
+                <div ref={sourceScrollRef} className="max-h-[54vh] overflow-auto font-mono-coord text-xs leading-relaxed">
                   {sourceLoading ? (
                     <div className="p-8 text-center text-[var(--ink-3)]">Loading shard chunk-{selected.s}.json…</div>
                   ) : (
