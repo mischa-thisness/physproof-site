@@ -92,11 +92,9 @@ def require(obj, path, source):
 
 
 def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
+    """SHA-256 over LF-normalised bytes, so Windows (autocrlf) and Linux checkouts record the same
+    digest (as scripts/build-visualizers.mjs does for PROVENANCE.json)."""
+    return hashlib.sha256(pathlib.Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def sha256_tree(root, pattern):
@@ -1153,6 +1151,12 @@ def self_test():
     # An incomplete Atlas build is refused before anything is written.
     with tempfile.TemporaryDirectory() as tmp:
         src = pathlib.Path(tmp)
+        # Provenance digests do not depend on the checkout's line endings.
+        (src / "crlf.txt").write_bytes(b"a\r\nb\r\n")
+        (src / "lf.txt").write_bytes(b"a\nb\n")
+        assert sha256_file(src / "crlf.txt") == sha256_file(src / "lf.txt")
+        (src / "crlf.txt").unlink()
+        (src / "lf.txt").unlink()
         assert find_atlas_inputs(src) is None
         man = {"hash": "abc", "counts": {"nodes": 1, "edges": 2},
                "detail": [{"shard": "d0"}, {"shard": "d1"}]}
