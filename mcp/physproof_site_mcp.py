@@ -206,12 +206,26 @@ def read_or_create_token_file(path: pathlib.Path) -> str:
     return tok
 
 
+# Exact key names (lower-case, '-' read as '_') whose values are secrets. Substring matching would also
+# blank data such as the ledger's open_tokens / done_tokens counts.
+SECRET_KEYS = frozenset(
+    {
+        "agent_remote_token", "token", "access_token", "refresh_token", "id_token", "bearer_token",
+        "auth_token", "api_token", "authorization", "api_key", "apikey", "secret", "client_secret",
+        "password", "passwd", "private_key",
+    }
+)
+
+
+def is_secret_key(key: Any) -> bool:
+    return isinstance(key, str) and key.strip().lower().replace("-", "_") in SECRET_KEYS
+
+
 def redact_secrets(obj: Any) -> Any:
     if isinstance(obj, dict):
         out: Dict[str, Any] = {}
         for k, v in obj.items():
-            kl = k.lower()
-            if any(s in kl for s in ("token", "secret", "password", "api_key", "apikey")) and v:
+            if is_secret_key(k) and v:
                 out[k] = "***REDACTED***"
             else:
                 out[k] = redact_secrets(v)
@@ -3507,6 +3521,16 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             _assert(ok and st["counts"]["flagship_papers"] >= 8 and st["counts"]["lean_modules"] > 1000, "site_status mismatch")
             ok, ld = engine.site_ledger("epistemic")
             _assert(ok and ld["epistemic"]["done_total"] == 650, "site_ledger mismatch")
+            # Ledger counts such as open_tokens / done_tokens survive the MCP redaction pass as integers
+            _, lr = handle_rpc(engine, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "site_ledger", "arguments": {"section": "phases"}}})
+            phases = lr["result"]["structuredContent"]["phases"]  # type: ignore[index]
+            phase_rows = list(phases.values()) if isinstance(phases, dict) else list(phases)
+            tok_counts = [p[k] for p in phase_rows for k in ("open_tokens", "done_tokens") if isinstance(p, dict) and k in p]
+            _assert(tok_counts and all(isinstance(n, int) and not isinstance(n, bool) for n in tok_counts), f"ledger token counts redacted: {tok_counts[:4]!r}")
+            _assert(any(n > 0 for n in tok_counts), "expected non-zero ledger token counts")
+            red = redact_secrets({"agent_remote_token": "x", "Authorization": "Bearer y", "api-key": "z", "open_tokens": 3, "nested": [{"password": "p", "token_count": 2}]})
+            _assert(red["agent_remote_token"] == red["Authorization"] == red["api-key"] == red["nested"][0]["password"] == "***REDACTED***", "secret keys not redacted")
+            _assert(red["open_tokens"] == 3 and red["nested"][0]["token_count"] == 2, "non-secret keys redacted")
             ok, sr = engine.site_search_corpus("StonesTheorem", scope="modules", limit=5)
             _assert(ok and sr["total_matches"] >= 1, "site_search_corpus module miss")
             ok, lm = engine.site_read_lean_module("PhysProof.Targets.YangMillsMassGap", start_line=1, end_line=40)
