@@ -189,7 +189,8 @@ physproof-site/
 │   ├── vendor/                     # Bundled atlas.js, argon.js, self-hosted DOMPurify (purify.min.js + purify-guard.js) & zero-KV static-api-shim.js
 │   ├── fonts/                      # Self-hosted Crimson Pro, Source Sans 3 & JetBrains Mono woff2
 │   ├── llms.txt                    # Live web AI discovery index (https://physproof.thisness.us/llms.txt)
-│   └── _headers                    # Cloudflare Pages Content-Type, immutable caching & security headers
+│   ├── _headers                    # Cloudflare Pages Content-Type, immutable caching & security headers
+│   └── _redirects                  # 301/302s from v1 routes (/awareness, /glossary, /labs, ...) used by old links and the vendored bundles
 ├── mcp/
 │   ├── physproof_site_mcp.py       # Zero-dependency Python 3.9+ stdlib Stdio/HTTP MCP + REST + OpenAPI + SSE
 │   └── README.md                   # MCP setup, schemas, curl recipes & guardrails
@@ -199,6 +200,7 @@ physproof-site/
 │   ├── extract-early.py            # Optional read-only extractor (PhysProof-early -> public/)
 │   ├── privacy-scan.py             # Zero-PII, hardcoded-path & secret scan (CI; `npm run check:privacy`)
 │   ├── check-csp.mjs               # Keeps the CSP script-src hashes in public/_headers in step with dist/ (CI; `npm run check:csp`)
+│   ├── check-links.mjs             # Fails on root-relative links (dist/ and vendored bundles) with no page or _redirects rule (CI; `npm run check:links`)
 │   └── build-visualizers.mjs       # Optional esbuild bundler for 2D Atlas & 3D Argon
 ├── .github/dependabot.yml          # Weekly grouped npm & GitHub Actions update PRs
 ├── .github/workflows/

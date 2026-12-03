@@ -32,6 +32,28 @@ export default function CommandSearch({ entries, moduleCount }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Other page code (the 404 search box) opens the palette with a query by dispatching
+  // `pp:search` with { query }. A request made before this island hydrated is parked on
+  // window.__ppPendingSearch and picked up here.
+  useEffect(() => {
+    const openWith = (q: unknown) => {
+      setQuery(typeof q === 'string' ? q : '');
+      setOpen(true);
+    };
+    const onSearch = (e: Event) => openWith((e as CustomEvent<{ query?: string }>).detail?.query);
+    window.addEventListener('pp:search', onSearch);
+    const w = window as typeof window & { __ppPendingSearch?: string; __ppSearchReady?: boolean };
+    w.__ppSearchReady = true;
+    if (typeof w.__ppPendingSearch === 'string') {
+      openWith(w.__ppPendingSearch);
+      delete w.__ppPendingSearch;
+    }
+    return () => {
+      window.removeEventListener('pp:search', onSearch);
+      w.__ppSearchReady = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     // Each fresh open gets one new attempt after an earlier failure (never a loop).

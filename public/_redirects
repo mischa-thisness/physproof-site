@@ -1,0 +1,60 @@
+# Cloudflare Pages redirects for v1 PhysProof URLs.
+#
+# The vendored /atlas and /argon bundles (public/vendor/*.js, built from PhysProof-early) and old
+# external links still use the v1 root-level routes. Argon's paper reader loads these paths in an
+# iframe, so every paper link it carries must resolve here.
+#
+# Papers with a flagship edition go to it (FLAGSHIP_MAP in scripts/extract-early.py); every other
+# legacy paper goes to its row in the archive catalogue (/papers/archive#<Papers/ directory name>).
+# Routes with no v2 page yet use 302 so a later real page (for example a glossary) is not hidden by
+# a cached permanent redirect.
+#
+# Cloudflare cannot match query strings: the Atlas "/?file=<path>#L<n>" source links are rewritten
+# by public/vendor/static-api-shim.js and, for old bookmarks, by src/pages/index.astro.
+# scripts/check-links.mjs fails CI if a root-relative link in the bundles or dist/ resolves to
+# neither a built page nor a rule below.
+
+# Flagship editions
+/awareness                    /papers/participatory-proof    301
+/yang-mills                   /papers/yang-mills-frontier    301
+/cluster-area-law             /papers/yang-mills-frontier    301
+/p-vs-np                      /papers/polynomial-haystack    301
+/language-of-thought          /papers/executable-alphabet    301
+/in-verse                     /papers/it-from-bit            301
+/in-verse-elephant            /papers/it-from-bit            301
+/proof-indigestion            /papers/proof-indigestion      301
+/extractable-fraction         /papers/extractable-fraction   301
+/validation-as-proof          /papers/validation-as-proof    301
+
+# Archive-only legacy papers
+/aware-sun                    /papers/archive#aware-sun                    301
+/bootstrap                    /papers/archive#bootstrap                    301
+/chiang-reply                 /papers/archive#chiang-reply                 301
+/common-model                 /papers/archive#common-model                 301
+/compassionate-intelligence   /papers/archive#compassionate-intelligence   301
+/compression-intelligence     /papers/archive#compression-intelligence     301
+/cyclic-universe              /papers/archive#quantum-cyclic-universe      301
+/quantum-cyclic-universe      /papers/archive#quantum-cyclic-universe      301
+/einselection-coarse-grained  /papers/archive#einselection-coarse-grained  301
+/gup                          /papers/archive#gup                          301
+/heritable-whole              /papers/archive#heritable-whole              301
+/learning-curve               /papers/archive#learning-curve               301
+/materials-technology         /papers/archive#materials-technology         301
+/math-2-0                     /papers/archive#math-2-0                     301
+/objectivity-geometry         /papers/archive#objectivity-geometry         301
+/riemann                      /papers/archive#riemann                      301
+/stochastic-superoptimization /papers/archive#stochastic-superoptimization 301
+/theophyseval-claude          /papers/archive#theophyseval-claude          301
+/theophyseval-gemini-4-argon  /papers/archive#theophyseval-gemini-4-argon  301
+/theophyseval-gpt6            /papers/archive#theophyseval-gpt6            301
+/theorem-shorts               /papers/archive#theorem-shorts               301
+/signed-riesz                 /papers/archive                              301
+/darwinism                    /papers/archive                              301
+
+# Other v1 surfaces
+/classic                      /explore                       301
+/results                      /explore                       301
+/validation                   /papers/validation-as-proof    301
+/falsifiers                   /papers/validation-as-proof    301
+/glossary                     /explore                       302
+/labs                         /atlas                         302

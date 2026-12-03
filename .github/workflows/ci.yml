@@ -87,11 +87,15 @@ jobs:
       - name: Check CSP script hashes against the built HTML
         run: node scripts/check-csp.mjs
 
+      - name: Check internal links and v1 redirects against the built site
+        run: node scripts/check-links.mjs
+
       - name: Syntax-check Python & Node scripts
         run: |
           python3 -m py_compile mcp/physproof_site_mcp.py scripts/extract-early.py scripts/privacy-scan.py
           node --check scripts/build-visualizers.mjs
           node --check scripts/check-csp.mjs
+          node --check scripts/check-links.mjs
 
       - name: Self-test the extractor's public-data allowlist and leak guard
         run: python3 scripts/extract-early.py --self-test

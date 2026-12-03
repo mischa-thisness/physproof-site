@@ -12,6 +12,23 @@ import MonographLayout from '../layouts/MonographLayout.astro';
       If you followed an older v1 PhysProof link, the exhibition has been reorganized into four primary surfaces plus
       the unified 2D/3D observatories.
     </p>
+    <form id="pp-404-search" role="search" action="/explore" method="get" class="flex gap-2 pt-2">
+      <label for="pp-404-q" class="sr-only">Search papers, journal chapters and Lean modules</label>
+      <input
+        id="pp-404-q"
+        name="module"
+        type="search"
+        autocomplete="off"
+        placeholder="Search papers, chapters or modules…"
+        class="flex-1 min-w-0 h-9 px-3 border border-[var(--rule-strong)] bg-[var(--surface)] text-sm text-[var(--ink)] placeholder:text-[var(--ink-3)]"
+      />
+      <button
+        type="submit"
+        class="h-9 px-4 bg-[var(--accent)] text-white font-mono-coord text-xs uppercase tracking-wider cursor-pointer border-0"
+      >
+        Search
+      </button>
+    </form>
     <div class="flex flex-wrap gap-3 pt-2 font-mono-coord text-xs">
       <a href="/" class="px-4 py-2 bg-[var(--ink)] text-[var(--ground)] no-underline">Home / Ledger</a>
       <a href="/papers" class="px-4 py-2 border border-[var(--rule-strong)] text-[var(--ink)] no-underline">Flagship Papers</a>
@@ -23,3 +40,30 @@ import MonographLayout from '../layouts/MonographLayout.astro';
     </div>
   </section>
 </MonographLayout>
+
+<script>
+  // Prefill the search with the words of the missing path (/old-paper-name -> "old paper name")
+  // and open the site-wide search palette (CommandSearch) instead of leaving the page. Without
+  // JavaScript the form falls back to a module lookup in /explore.
+  const form = document.getElementById('pp-404-search') as HTMLFormElement | null;
+  const input = document.getElementById('pp-404-q') as HTMLInputElement | null;
+  if (form && input) {
+    let words = '';
+    try {
+      words = decodeURIComponent(window.location.pathname)
+        .split('/')
+        .filter(Boolean)
+        .pop() ?? '';
+    } catch {
+      words = '';
+    }
+    input.value = words.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').trim().slice(0, 80);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const query = input.value.trim();
+      const w = window as typeof window & { __ppPendingSearch?: string; __ppSearchReady?: boolean };
+      if (w.__ppSearchReady) window.dispatchEvent(new CustomEvent('pp:search', { detail: { query } }));
+      else w.__ppPendingSearch = query;
+    });
+  }
+</script>

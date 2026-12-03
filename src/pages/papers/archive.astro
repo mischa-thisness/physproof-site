@@ -42,7 +42,7 @@ const { total, papers } = getPapersArchive();
       </thead>
       <tbody class="divide-y divide-[var(--rule)]">
         {papers.map((p) => (
-          <tr class="hover:bg-[var(--surface)]/60 transition-colors">
+          <tr id={p.slug} class="scroll-mt-24 hover:bg-[var(--surface)]/60 target:bg-[var(--surface)] transition-colors">
             <td class="py-4 pr-4 max-w-md">
               <div class="font-serif-editorial text-lg font-semibold text-[var(--ink)]">{p.title}</div>
               <div class="font-mono-coord text-[11px] text-[var(--ink-3)] mt-0.5">Papers/{p.slug}/</div>
