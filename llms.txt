@@ -65,4 +65,4 @@
 - [mcp/README.md](mcp/README.md): Client setup (Claude, Cursor, Antigravity, Codex, VS Code), REST/SSE API, and security model
 - [skills/physproof-site/SKILL.md](skills/physproof-site/SKILL.md): Portable cross-agent skill instructions
 - [AGENTS.md](AGENTS.md): Workspace orientation for autonomous coding agents
-- [SECURITY.md](SECURITY.md): Threat model, loopback/Origin CSRF guardrails, and vulnerability reporting
+- [SECURITY.md](SECURITY.md): Threat model, loopback, mandatory token, Host and Origin guardrails, and vulnerability reporting

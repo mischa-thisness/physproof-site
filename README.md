@@ -38,7 +38,7 @@ Licensed under the [MIT License](LICENSE). Sibling pure Lean 4 library: **[misch
   - **Universal Stdio & Streamable HTTP MCP (`mcp/physproof_site_mcp.py`):** Pure Python 3.9+ stdlib server (zero `pip` packages) supporting both stdio (`python3 mcp/physproof_site_mcp.py`) and Streamable HTTP (`http://127.0.0.1:18436/mcp`, protocol versions `2024-11-05`..`2026-01-26`).
   - **10 Intent-Shaped Tools + 4 Resources + 3 Prompts:** Inspect live site metrics and the Honest Ledger, search across all `1,367` Lean modules and `987` session logs, read full Lean 4 module sources directly from the 32 sharded chunks, author or update Flagship Papers and Era Journal chapters with strict Zod-matching frontmatter validation & `dry_run` preview, run full link/KaTeX/JSON-shard audits, and trigger `npm run build`.
   - **Local REST API v1 + OpenAPI 3.1 + Live SSE + Web `llms.txt`:** Exposes `/api/v1/*`, `/openapi.json`, `/.well-known/agent.json`, and `/api/v1/events` locally, plus publishes **[`https://physproof.thisness.us/llms.txt`](https://physproof.thisness.us/llms.txt)** and repo-root [llms.txt](llms.txt) + [skills/physproof-site/SKILL.md](skills/physproof-site/SKILL.md).
-  - **Built-In Security Guardrails:** Loopback-only (`127.0.0.1`) default, browser `Origin:` CSRF/DNS-rebinding block (`403`), `Cache-Control: no-store`, optional constant-time Bearer token (`PHYSPROOF_SITE_MCP_TOKEN`), master kill switch (`PHYSPROOF_SITE_MCP_ENABLED=false`), and strict content-directory path sandboxing.
+  - **Built-In Security Guardrails:** Loopback-only (`127.0.0.1`) default, `Host` header validation against DNS rebinding (`421`), browser `Origin:` / `Sec-Fetch-Site` CSRF block (`403`), `Cache-Control: no-store`, mandatory constant-time Bearer token (`PHYSPROOF_SITE_MCP_TOKEN`, or generated on first `--http` start), master kill switch (`PHYSPROOF_SITE_MCP_ENABLED=false`), and strict content-directory path sandboxing.
 
 - **Curated Swiss Monograph & Honest-Count Exhibition (`https://physproof.thisness.us`):**
   - **8 Distilled Flagship Papers (`/papers/*`):** KaTeX-typeset longform editions covering *AWARENESS A1–A4*, *Constructive Yang–Mills & the 3×3 Vault*, *Proof Indigestion*, *Tegmark Vericoding*, *P vs NP*, *Language of Thought (PNAS 2026)*, *376 Empirical Benchmarks*, and *It from Bit* — each with an explicit Honest Debt Manifest, clickable Lean 4 source anchors, and 1-click BibTeX citation export.
@@ -70,16 +70,18 @@ Connect any MCP-compatible coding agent (**Claude Code, Claude Desktop, Antigrav
 ```bash
 python3 mcp/physproof_site_mcp.py --http --port 18436
 ```
+The HTTP listener always requires a Bearer token: set `PHYSPROOF_SITE_MCP_TOKEN` (or `--token`), or let the first start generate one into `~/.config/physproof-site/http-token`.
 ```json
 {
   "mcpServers": {
     "physproof-site": {
-      "url": "http://127.0.0.1:18436/mcp"
+      "url": "http://127.0.0.1:18436/mcp",
+      "headers": { "Authorization": "Bearer <your-token>" }
     }
   }
 }
 ```
-For **VS Code** (`.vscode/mcp.json`), use `"servers": { "physproof-site": { "type": "http", "url": "http://127.0.0.1:18436/mcp" } }`, or print any client config automatically:
+For **VS Code** (`.vscode/mcp.json`), use `"servers": { "physproof-site": { "type": "http", "url": "http://127.0.0.1:18436/mcp", "headers": { "Authorization": "Bearer <your-token>" } } }`, or print any client config automatically:
 ```bash
 python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antigravity|codex|vscode]
 ```
@@ -118,18 +120,21 @@ When running `--http --port 18436`, every capability is also available over stan
 - **Write & Build (`POST`):** `/api/v1/papers`, `/api/v1/journal`, `/api/v1/build`, `/api/v1/tool/<tool_name>`.
 
 ```bash
+# Every request needs the Bearer token (generated file shown; or use $PHYSPROOF_SITE_MCP_TOKEN)
+AUTH="Authorization: Bearer $(cat ~/.config/physproof-site/http-token)"
+
 # Inspect site status & Honest Ledger epistemic counts
-curl -s http://127.0.0.1:18436/api/v1/status
-curl -s "http://127.0.0.1:18436/api/v1/ledger?section=epistemic"
+curl -s -H "$AUTH" http://127.0.0.1:18436/api/v1/status
+curl -s -H "$AUTH" "http://127.0.0.1:18436/api/v1/ledger?section=epistemic"
 
 # Read Lean 4 source directly from static CDN shards
-curl -s "http://127.0.0.1:18436/api/v1/lean?module=PhysProof.Targets.YangMillsMassGap&start_line=520&end_line=555"
+curl -s -H "$AUTH" "http://127.0.0.1:18436/api/v1/lean?module=PhysProof.Targets.YangMillsMassGap&start_line=520&end_line=555"
 
 # Validate all 18 MDX files + 32 Lean chunks + /api/* JSON shards
-curl -s http://127.0.0.1:18436/api/v1/validate
+curl -s -H "$AUTH" http://127.0.0.1:18436/api/v1/validate
 
 # Subscribe to live write & build SSE events
-curl -N http://127.0.0.1:18436/api/v1/events
+curl -N -H "$AUTH" http://127.0.0.1:18436/api/v1/events
 ```
 
 See [mcp/README.md](mcp/README.md) for full schemas, Bearer auth, and self-test instructions (`python3 mcp/physproof_site_mcp.py --self-test`).
@@ -246,7 +251,8 @@ If you also hold a local checkout of the archived `PhysProof-early` corpus and w
 | `PHYSPROOF_SITE_DIR` | Repository root | Target `physproof-site` checkout for scripts and MCP server |
 | `PHYSPROOF_EARLY_DIR` | `../PhysProof-early` | Read-only archived corpus directory for `extract-early.py` & `build-visualizers.mjs` |
 | `PHYSPROOF_KV_BACKUP_DIR` | *(unset / optional)* | Optional directory containing archived `current-state.json` snapshot |
-| `PHYSPROOF_SITE_MCP_TOKEN` | *(unset / loopback-only)* | Optional Bearer token required for remote HTTP MCP/REST clients |
+| `PHYSPROOF_SITE_MCP_TOKEN` | *(unset / generated)* | Bearer token every HTTP MCP/REST client must send; if unset, `--http` generates one into `~/.config/physproof-site/http-token` |
+| `PHYSPROOF_SITE_MCP_ALLOWED_HOSTS` | *(unset)* | Extra comma-separated `Host` header names the HTTP listener accepts besides loopback and the bind host |
 | `PHYSPROOF_SITE_MCP_ENABLED` | `true` | Master kill switch (`false` returns `503 mcp_disabled`) |
 | `PHYSPROOF_SITE_MCP_URL` | *(unset / direct local)* | Optional HTTP MCP URL to proxy to when running in stdio mode |
 
@@ -263,8 +269,8 @@ PHYSPROOF_EARLY_DIR=../PhysProof-early node scripts/build-visualizers.mjs
 ## Security Model
 
 - **100% Static Production Site:** `https://physproof.thisness.us` runs zero server-side code, zero cookies, and zero runtime databases, with `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin` enforced via `public/_headers`.
-- **Loopback-Only Local MCP Server:** `mcp/physproof_site_mcp.py --http` binds strictly to `127.0.0.1:18436` by default and refuses non-loopback binds unless `PHYSPROOF_SITE_MCP_TOKEN` (or `--token`) is configured.
-- **Browser CSRF / DNS-Rebinding Defense:** All HTTP MCP, REST, and SSE endpoints reject any request carrying a browser `Origin:` header (`403 browser_origin_forbidden`) and return `Cache-Control: no-store`.
+- **Loopback-Only, Authenticated Local MCP Server:** `mcp/physproof_site_mcp.py --http` binds strictly to `127.0.0.1:18436` by default, refuses non-loopback binds unless `PHYSPROOF_SITE_MCP_TOKEN` (or `--token`) is configured, and always requires `Authorization: Bearer <token>` (generated into `~/.config/physproof-site/http-token` when none is configured).
+- **Browser CSRF / DNS-Rebinding Defense:** All HTTP MCP, REST, and SSE endpoints validate the `Host` header (`421 invalid_host`), reject any request carrying a browser `Origin:` header or a cross-site `Sec-Fetch-Site` (`403`), require `Content-Type: application/json` on `POST`, and return `Cache-Control: no-store`.
 - **Strict Content Sandbox & Constant-Time Auth:** Write tools validate slugs against `^[a-z0-9][a-z0-9-]{0,80}$` and verify resolved paths stay inside `src/content/papers/` or `src/content/journal/`. Token verification uses `hmac.compare_digest`, and secrets are automatically redacted from JSON payloads.
 
 ---

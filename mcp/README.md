@@ -35,13 +35,16 @@ Start the local HTTP server:
 python3 mcp/physproof_site_mcp.py --http --port 18436
 ```
 
+The HTTP listener always requires `Authorization: Bearer <token>`. If no token is configured (`--token`, `PHYSPROOF_SITE_MCP_TOKEN`, or `agent_remote_token` in `~/.config/physproof-site/config.json`), the server generates a random one on first start, stores it in `~/.config/physproof-site/http-token` (user-only file) and prints that path, not the value. Stdio proxy mode (`PHYSPROOF_SITE_MCP_URL`) reads the same file automatically.
+
 Connect from **Antigravity, Cursor, Claude Code, Codex, Windsurf, or OpenAI Agents SDK**:
 
 ```json
 {
   "mcpServers": {
     "physproof-site": {
-      "url": "http://127.0.0.1:18436/mcp"
+      "url": "http://127.0.0.1:18436/mcp",
+      "headers": { "Authorization": "Bearer <your-token>" }
     }
   }
 }
@@ -54,7 +57,8 @@ Connect from **Antigravity, Cursor, Claude Code, Codex, Windsurf, or OpenAI Agen
   "servers": {
     "physproof-site": {
       "type": "http",
-      "url": "http://127.0.0.1:18436/mcp"
+      "url": "http://127.0.0.1:18436/mcp",
+      "headers": { "Authorization": "Bearer <your-token>" }
     }
   }
 }
@@ -108,29 +112,34 @@ python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antig
 # Start HTTP server
 python3 mcp/physproof_site_mcp.py --http --port 18436
 
+# Every request needs the Bearer token (generated file shown; or use $PHYSPROOF_SITE_MCP_TOKEN)
+AUTH="Authorization: Bearer $(cat ~/.config/physproof-site/http-token)"
+
 # Inspect Agent Manifest & OpenAPI 3.1 schema
-curl -s http://127.0.0.1:18436/.well-known/agent.json
-curl -s http://127.0.0.1:18436/openapi.json
+curl -s -H "$AUTH" http://127.0.0.1:18436/.well-known/agent.json
+curl -s -H "$AUTH" http://127.0.0.1:18436/openapi.json
 
 # Read Honest Ledger & validate all 18 MDX files + 32 Lean chunks
-curl -s http://127.0.0.1:18436/api/v1/ledger?section=epistemic
-curl -s http://127.0.0.1:18436/api/v1/validate
+curl -s -H "$AUTH" http://127.0.0.1:18436/api/v1/ledger?section=epistemic
+curl -s -H "$AUTH" http://127.0.0.1:18436/api/v1/validate
 
 # Search modules & fetch Lean 4 source lines directly from static shards
-curl -s "http://127.0.0.1:18436/api/v1/search?q=StonesTheorem&scope=modules"
-curl -s "http://127.0.0.1:18436/api/v1/lean?module=PhysProof.Targets.YangMillsMassGap&start_line=520&end_line=560"
+curl -s -H "$AUTH" "http://127.0.0.1:18436/api/v1/search?q=StonesTheorem&scope=modules"
+curl -s -H "$AUTH" "http://127.0.0.1:18436/api/v1/lean?module=PhysProof.Targets.YangMillsMassGap&start_line=520&end_line=560"
 
 # Subscribe to real-time write/build SSE events
-curl -N http://127.0.0.1:18436/api/v1/events
+curl -N -H "$AUTH" http://127.0.0.1:18436/api/v1/events
 ```
 
 ---
 
 ## Security Guardrails & Verification
 
-- **Loopback-Only by Default (`127.0.0.1:18436`):** Refuses to start on non-loopback hosts (`0.0.0.0`, LAN, Tailscale) unless a Bearer token (`PHYSPROOF_SITE_MCP_TOKEN` or `--token`) is configured.
-- **Browser CSRF / DNS-Rebinding Protection:** Every HTTP endpoint rejects requests containing an `Origin:` header with `403 browser_origin_forbidden` and returns `Cache-Control: no-store`.
-- **Constant-Time Bearer Auth:** Optional `Authorization: Bearer <token>` verified with `hmac.compare_digest` (configurable via `PHYSPROOF_SITE_MCP_TOKEN`, `--token`, or `~/.config/physproof-site/config.json` -> `agent_remote_token`).
+- **Loopback-Only by Default (`127.0.0.1:18436`):** Refuses to start on non-loopback hosts (`0.0.0.0`, LAN, Tailscale) unless a Bearer token (`PHYSPROOF_SITE_MCP_TOKEN` or `--token`) is explicitly configured.
+- **Mandatory Constant-Time Bearer Auth:** Every HTTP request needs `Authorization: Bearer <token>`, verified with `hmac.compare_digest` (configured via `PHYSPROOF_SITE_MCP_TOKEN`, `--token`, or `~/.config/physproof-site/config.json` -> `agent_remote_token`; otherwise generated into `~/.config/physproof-site/http-token`). Missing or wrong tokens get `401 unauthorized` before any work is done.
+- **DNS-Rebinding Protection (Host check):** The `Host` header must be `127.0.0.1:<port>`, `localhost:<port>`, `[::1]:<port>`, the bind host, or a name listed in `PHYSPROOF_SITE_MCP_ALLOWED_HOSTS` (comma-separated); anything else gets `421 invalid_host`.
+- **Browser CSRF Protection:** Requests carrying an `Origin:` header (`403 browser_origin_forbidden`) or a `Sec-Fetch-Site` value other than `none` (`403 browser_fetch_forbidden`, which also covers no-cors GETs) are rejected, and `POST` bodies must be `Content-Type: application/json` (`415`). Responses carry `Cache-Control: no-store`.
+- **Resource Limits:** Sockets time out after 30 s, at most 8 SSE subscribers are served at once (`503 too_many_subscribers`), and at most 2 full `/api/v1/validate` or `scope=lean_source` searches run concurrently (`429 busy`). Validator messages use repository-relative paths.
 - **Master Kill Switch:** Set `PHYSPROOF_SITE_MCP_ENABLED=false` (or `"agent_mcp_enabled": false` in `~/.config/physproof-site/config.json`) to disable all endpoints (`503 mcp_disabled`).
 - **Write + Build Is Code Execution:** MDX `import`/`export` and `{...}` expressions run in Node during `astro build`, and raw HTML ships to visitors. Treat anyone who can call the write tools plus `site_build` as able to run code as you; never expose the server to untrusted callers.
 - **Strict Path Sandbox:** Write tools enforce slug regex `^[a-z0-9][a-z0-9-]{0,80}$` and verify resolved target paths remain strictly inside `src/content/papers/` or `src/content/journal/`.

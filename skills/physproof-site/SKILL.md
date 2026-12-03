@@ -18,6 +18,7 @@ Use this skill whenever the user wants to query the archived `PhysProof-early` L
    - Read: `GET /api/v1/status`, `/api/v1/ledger`, `/api/v1/search?q=...`, `/api/v1/lean?module=...`, `/api/v1/validate`
    - Write/Build: `POST /api/v1/papers`, `/api/v1/journal`, `/api/v1/build`, or `/api/v1/tool/<tool_name>`
    - Live Stream: `GET /api/v1/events` (`text/event-stream`)
+   - Auth: every HTTP request needs `Authorization: Bearer <token>` (`PHYSPROOF_SITE_MCP_TOKEN`, or the generated `~/.config/physproof-site/http-token`); `POST` bodies need `Content-Type: application/json`.
 3. **Static Public Web / CDN Fallback (No Local Checkout Needed):**
    - Fetch `https://physproof.thisness.us/llms.txt`, `/data/ledger.json`, `/data/modules-index.json`, `/data/lean-path-shards.json`, and `/data/lean-chunks/chunk-XX.json`.
 
