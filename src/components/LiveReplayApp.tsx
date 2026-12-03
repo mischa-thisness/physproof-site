@@ -62,38 +62,54 @@ const ERA_JOURNAL_SLUG: Record<string, string> = {
 };
 
 const SPEEDS = [1, 4, 12, 30] as const;
+const TIMELINE_URL = '/data/timeline-1062.json';
 
 export default function LiveReplayApp() {
   const [data, setData] = useState<TimelineData | null>(null);
   const [session, setSession] = useState<number>(1062);
   const [playing, setPlaying] = useState<boolean>(false);
   const [speed, setSpeed] = useState<number>(12);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const svgRef = useRef<SVGSVGElement>(null);
 
   useEffect(() => {
-    fetch('/data/timeline-1062.json')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: TimelineData | null) => {
-        if (d) setData(d);
+    let alive = true;
+    setLoadError(null);
+    fetch(TIMELINE_URL)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
       })
-      .catch(() => {});
-  }, []);
+      .then((d: TimelineData) => {
+        if (!d || !Array.isArray(d.curve) || !Array.isArray(d.sessions)) {
+          throw new Error('malformed timeline payload');
+        }
+        if (alive) setData(d);
+      })
+      .catch((e) => {
+        console.error(`[live] failed to load ${TIMELINE_URL}:`, e);
+        if (alive) setLoadError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [loadAttempt]);
 
   useEffect(() => {
     if (!playing || !data) return;
     const ms = Math.max(25, Math.round(600 / speed));
+    const step = speed >= 30 ? 4 : speed >= 12 ? 2 : 1;
     const timer = window.setInterval(() => {
-      setSession((prev) => {
-        if (prev >= data.maxSession) {
-          setPlaying(false);
-          return data.maxSession;
-        }
-        const step = speed >= 30 ? 4 : speed >= 12 ? 2 : 1;
-        return Math.min(data.maxSession, prev + step);
-      });
+      setSession((prev) => Math.min(data.maxSession, prev + step));
     }, ms);
     return () => window.clearInterval(timer);
   }, [playing, speed, data]);
+
+  // Stop at the end of the archive (kept out of the setSession updater, which must be pure).
+  useEffect(() => {
+    if (playing && data && session >= data.maxSession) setPlaying(false);
+  }, [playing, data, session]);
 
   const currentEra = useMemo(() => {
     if (!data) return null;
@@ -195,6 +211,24 @@ export default function LiveReplayApp() {
     const next = data.milestones.find((m) => m.n > session) || data.milestones[0];
     setSession(next.n);
   };
+
+  if (!data && loadError) {
+    return (
+      <div role="alert" className="border border-[var(--accent)] p-12 text-center font-mono-coord text-xs space-y-3">
+        <p className="m-0 text-[var(--accent)]">
+          Could not load the static playback archive ({loadError}).{' '}
+          <a href={TIMELINE_URL} className="underline text-[var(--accent)]">Open the JSON</a>
+        </p>
+        <button
+          type="button"
+          onClick={() => setLoadAttempt((n) => n + 1)}
+          className="px-3 py-1 border border-[var(--rule-strong)] bg-[var(--ground)] text-[var(--ink)] cursor-pointer"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   if (!data) {
     return (
