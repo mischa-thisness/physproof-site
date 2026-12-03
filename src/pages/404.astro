@@ -48,7 +48,7 @@ import MonographLayout from '../layouts/MonographLayout.astro';
   const form = document.getElementById('pp-404-search') as HTMLFormElement | null;
   const input = document.getElementById('pp-404-q') as HTMLInputElement | null;
   if (form && input) {
-    let words = '';
+    let words: string;
     try {
       words = decodeURIComponent(window.location.pathname)
         .split('/')

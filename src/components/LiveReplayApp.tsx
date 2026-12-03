@@ -58,6 +58,13 @@ interface Props {
 const SPEEDS = [1, 4, 12, 30] as const;
 const TIMELINE_URL = '/data/timeline-1062.json';
 
+// Chart geometry (SVG viewBox units; module constants, so hooks need not list them)
+const W = 960;
+const H = 230;
+const PAD = { t: 18, r: 20, b: 26, l: 46 };
+const plotW = W - PAD.l - PAD.r;
+const plotH = H - PAD.t - PAD.b;
+
 export default function LiveReplayApp({ eras }: Props) {
   const [data, setData] = useState<TimelineData | null>(null);
   const [session, setSession] = useState<number>(1062);
@@ -152,13 +159,6 @@ export default function LiveReplayApp({ eras }: Props) {
     const upTo = data.sessions.filter((s) => s.n <= session);
     return upTo.slice(-14).reverse();
   }, [data, session]);
-
-  // Chart geometry
-  const W = 960;
-  const H = 230;
-  const PAD = { t: 18, r: 20, b: 26, l: 46 };
-  const plotW = W - PAD.l - PAD.r;
-  const plotH = H - PAD.t - PAD.b;
 
   const chartPaths = useMemo(() => {
     if (!data || data.curve.length < 2) return null;

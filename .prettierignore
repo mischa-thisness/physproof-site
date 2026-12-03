@@ -1,0 +1,13 @@
+# Generated, vendored or data files: never reformat.
+dist/
+.astro/
+node_modules/
+public/
+package-lock.json
+mcp/content-schemas/
+.extract-staging/
+# MDX bodies carry KaTeX and hand-set prose; Prettier's MDX printer rewraps them.
+src/content/
+# Prose and workflow files are formatted by hand.
+*.md
+.github/

@@ -75,6 +75,10 @@ jobs:
       - name: Type-check (astro check)
         run: npm run check
 
+      # typescript-eslint, React hook rules and eslint-plugin-astro.
+      - name: Lint (ESLint)
+        run: npm run lint
+
       - name: Verify Astro static production build
         run: npm run build
 

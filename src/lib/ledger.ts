@@ -94,7 +94,7 @@ export interface ArchivePaper {
 // Corpus URLs are rendered as hrefs; only absolute https URLs are allowed, so a poisoned
 // ledger.json cannot inject a javascript:/data: link. Fails the build instead of rendering it.
 function requireHttpsUrl(value: unknown, field: string): string {
-  let url: URL | null = null;
+  let url: URL | null;
   try {
     url = typeof value === 'string' ? new URL(value) : null;
   } catch {
