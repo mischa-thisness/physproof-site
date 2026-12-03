@@ -3714,7 +3714,9 @@ def print_client_config(client: str, host: str = DEFAULT_HOST, port: int = DEFAU
         out = {
             "mcpServers": {
                 "physproof-site": {
-                    "command": "python3",
+                    # The interpreter running --print-config: `python3` is missing on many Windows
+                    # installs and `python` on stock macOS, an absolute path works everywhere.
+                    "command": sys.executable or "python3",
                     "args": [script_path],
                 }
             }
@@ -4505,6 +4507,13 @@ def _run_self_test_suite(repo_root: pathlib.Path) -> int:
                 finally:
                     sys.stdout = prev_stdout
                 _assert(json.loads(cfg_out.getvalue())["mcpServers"]["physproof-site"]["url"] == "http://[::1]:18436/mcp", "IPv6 host not bracketed in --print-config")
+                cfg_out = io.StringIO()
+                sys.stdout = cfg_out
+                try:
+                    print_client_config("claude")
+                finally:
+                    sys.stdout = prev_stdout
+                _assert(json.loads(cfg_out.getvalue())["mcpServers"]["physproof-site"]["command"] == (sys.executable or "python3"), "--print-config claude does not name the running interpreter")
                 prev_hosts = os.environ.get("PHYSPROOF_SITE_MCP_ALLOWED_HOSTS")
                 os.environ["PHYSPROOF_SITE_MCP_ALLOWED_HOSTS"] = "devbox.example, [fd00::1]"
                 try:

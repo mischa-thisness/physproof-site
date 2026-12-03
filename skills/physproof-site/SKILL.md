@@ -10,8 +10,8 @@ Use this skill whenever the user wants to query the archived `PhysProof-early` L
 ## Preferred Control Ladder
 
 1. **MCP First (Richest & Schema-Validated):**
-   - **Stdio (zero daemon):** `python3 mcp/physproof_site_mcp.py`
-   - **Streamable HTTP:** `python3 mcp/physproof_site_mcp.py --http --port 18436` -> `http://127.0.0.1:18436/mcp`
+   - **Stdio (zero daemon):** `npm run mcp`, or `python3 mcp/physproof_site_mcp.py` (`python` / `py -3` on Windows)
+   - **Streamable HTTP:** `npm run mcp:http` (`mcp/physproof_site_mcp.py --http --port 18436`) -> `http://127.0.0.1:18436/mcp`
    - Start by calling `site_status` or `site_ledger` (or reading `physproof-site://ledger`) to anchor all metrics in authoritative JSON.
 2. **Local REST API / OpenAPI / SSE (Non-MCP Agents):**
    - Discovery: `GET http://127.0.0.1:18436/.well-known/agent.json` & `GET http://127.0.0.1:18436/openapi.json`

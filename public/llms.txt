@@ -37,8 +37,8 @@
 
 Clone `https://github.com/mischa-thisness/physproof-site` to query all 1,367 Lean modules locally, author/validate MDX papers and journal chapters, and run builds via MCP:
 
-- **Stdio MCP (zero-dependency Python 3.9+ stdlib):** `python3 mcp/physproof_site_mcp.py`
-- **Streamable HTTP MCP:** `python3 mcp/physproof_site_mcp.py --http --port 18436` -> `http://127.0.0.1:18436/mcp`
+- **Stdio MCP (zero-dependency Python 3.9+ stdlib):** `npm run mcp`, or `python3 mcp/physproof_site_mcp.py` (`python` / `py -3` on Windows)
+- **Streamable HTTP MCP:** `npm run mcp:http` (`mcp/physproof_site_mcp.py --http --port 18436`) -> `http://127.0.0.1:18436/mcp`
 - **Agent Discovery Manifest:** `http://127.0.0.1:18436/.well-known/agent.json`
 - **OpenAPI 3.1 Schema:** `http://127.0.0.1:18436/openapi.json`
 - **Live SSE Event Stream:** `http://127.0.0.1:18436/api/v1/events`

@@ -35,7 +35,7 @@ Licensed under the [MIT License](LICENSE). Sibling pure Lean 4 library: **[misch
 ## Highlights
 
 - **AI-Native Read & Write MCP Control (Zero Dependencies):**
-  - **Universal Stdio & Streamable HTTP MCP (`mcp/physproof_site_mcp.py`):** Pure Python 3.9+ stdlib server (zero `pip` packages) supporting both stdio (`python3 mcp/physproof_site_mcp.py`) and Streamable HTTP (`http://127.0.0.1:18436/mcp`, protocol versions `2024-11-05`..`2026-01-26`).
+  - **Universal Stdio & Streamable HTTP MCP (`mcp/physproof_site_mcp.py`):** Pure Python 3.9+ stdlib server (zero `pip` packages) supporting both stdio (`npm run mcp`, or `python3 mcp/physproof_site_mcp.py`; `python` / `py -3` on Windows) and Streamable HTTP (`http://127.0.0.1:18436/mcp`, protocol versions `2024-11-05`..`2026-01-26`).
   - **10 Intent-Shaped Tools + 4 Resources + 3 Prompts:** Inspect live site metrics and the Honest Ledger, search across all `1,367` Lean modules and `987` session logs, read full Lean 4 module sources directly from the 32 sharded chunks, author or update Flagship Papers and Era Journal chapters with strict Zod-matching frontmatter validation & `dry_run` preview, run full link/KaTeX/JSON-shard audits, and trigger `npm run build`.
   - **Local REST API v1 + OpenAPI 3.1 + Live SSE + Web `llms.txt`:** Exposes `/api/v1/*`, `/openapi.json`, `/.well-known/agent.json`, and `/api/v1/events` locally, plus publishes **[`https://physproof.thisness.us/llms.txt`](https://physproof.thisness.us/llms.txt)** and repo-root [llms.txt](llms.txt) + [skills/physproof-site/SKILL.md](skills/physproof-site/SKILL.md).
   - **Built-In Security Guardrails:** Loopback-only (`127.0.0.1`) default, `Host` header validation against DNS rebinding (`421`), browser `Origin:` / `Sec-Fetch-Site` CSRF block (`403`), `Cache-Control: no-store`, mandatory constant-time Bearer token (`PHYSPROOF_SITE_MCP_TOKEN`, or generated on first `--http` start), master kill switch (`PHYSPROOF_SITE_MCP_ENABLED=false`), and strict content-directory path sandboxing.
@@ -65,10 +65,11 @@ Connect any MCP-compatible coding agent (**Claude Code, Claude Desktop, Antigrav
   }
 }
 ```
+`command` must name a Python 3.9+ interpreter: `python3` on macOS/Linux, usually `python` or `py` on Windows (where `python3` is often missing or the Store stub). `npm run -s mcp -- --print-config claude` prints this block with the absolute path of the interpreter that ran it, which works on every OS.
 
 **Option B — Streamable HTTP MCP (`--http --port 18436`):**
 ```bash
-python3 mcp/physproof_site_mcp.py --http --port 18436
+npm run mcp:http   # = python mcp/physproof_site_mcp.py --http --port 18436, via scripts/py.mjs
 ```
 The HTTP listener always requires a Bearer token: set `PHYSPROOF_SITE_MCP_TOKEN` (or `--token-file <file>`), or let the first start generate one into `~/.config/physproof-site/http-token`. Non-loopback binds (`0.0.0.0`, LAN, Tailscale) additionally need an explicitly configured token of at least 32 characters and either TLS (`--tls-cert cert.pem --tls-key key.pem`) or an explicit `--insecure-plain-http` (only for networks that already encrypt, such as a Tailscale/WireGuard address).
 ```json
@@ -83,7 +84,7 @@ The HTTP listener always requires a Bearer token: set `PHYSPROOF_SITE_MCP_TOKEN`
 ```
 For **VS Code** (`.vscode/mcp.json`), use `"servers": { "physproof-site": { "type": "http", "url": "http://127.0.0.1:18436/mcp", "headers": { "Authorization": "Bearer <your-token>" } } }`, or print any client config automatically:
 ```bash
-python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antigravity|codex|vscode]
+npm run -s mcp -- --print-config [http|stdio|claude|cursor|antigravity|codex|vscode]
 ```
 
 ### MCP Tools, Resources & Prompts
@@ -137,7 +138,7 @@ curl -s -H "$AUTH" http://127.0.0.1:18436/api/v1/validate
 curl -N -H "$AUTH" http://127.0.0.1:18436/api/v1/events
 ```
 
-See [mcp/README.md](mcp/README.md) for full schemas, Bearer auth, and self-test instructions (`python3 mcp/physproof_site_mcp.py --self-test`).
+See [mcp/README.md](mcp/README.md) for full schemas, Bearer auth, and self-test instructions (`npm run mcp:test`).
 
 ---
 
@@ -235,7 +236,7 @@ npm ci
 npm run dev
 
 # Run isolated MCP & content validation self-test (zero mutation)
-python3 mcp/physproof_site_mcp.py --self-test
+npm run mcp:test
 
 # Build full static exhibition -> dist/
 npm run build

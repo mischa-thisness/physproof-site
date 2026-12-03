@@ -12,6 +12,8 @@ Contributions to the **PhysProof Swiss Architectural Monograph** (`https://physp
 
 ## Local Development Workflow
 
+The npm scripts run Python through `scripts/py.mjs`, which picks `py -3`, `python` or `python3` (whichever is a real Python 3.9+; set `PYTHON=/path/to/python` to override), so the same commands work on Windows, macOS and Linux.
+
 ```bash
 # 1. Install Node.js dependencies (Node 20+ / 22 LTS recommended)
 npm ci
@@ -20,7 +22,7 @@ npm ci
 npm run dev
 
 # 3. Validate all MDX schemas, Lean anchor links, KaTeX delimiters & JSON shards
-python3 mcp/physproof_site_mcp.py --self-test
+npm run mcp:test
 
 # 4. Run full production static build -> dist/
 npm run build
@@ -32,10 +34,10 @@ You can author, validate, and build content using any MCP-compatible AI coding a
 
 ```bash
 # Start Streamable HTTP MCP + REST + SSE on http://127.0.0.1:18436
-python3 mcp/physproof_site_mcp.py --http --port 18436
+npm run mcp:http
 
 # Or inspect client configuration JSON
-python3 mcp/physproof_site_mcp.py --print-config cursor
+npm run -s mcp -- --print-config cursor
 ```
 
 Always preview writes with `dry_run: true` first, then run `site_validate_content` and `site_build` (with `confirm: true`). Updating an existing slug needs `overwrite: true`, and MDX bodies may only contain Markdown, KaTeX math and allowlisted tags: `import`/`export` and `{...}` expressions are rejected because MDX runs them as code at build time.
@@ -59,7 +61,7 @@ Maintainer setup (GitHub repository settings, one time): create the `production`
 ## Pull Request Checklist
 
 - [ ] `npm run build` completes with 0 errors and all routes build cleanly.
-- [ ] `python3 mcp/physproof_site_mcp.py --self-test` passes (`ALL 6/6 SELF-TESTS PASSED`).
+- [ ] `npm run mcp:test` passes (`ALL n/n SELF-TESTS PASSED`).
 - [ ] No personal file paths, emails, hostnames, or secrets were introduced (`npm run check:privacy` passes). Local secrets belong in git-ignored files such as `.env.local` or `.dev.vars`, never in tracked files.
 - [ ] `.github/workflows/ci.yml` (`verify` gate, then `deploy` of the verified `dist/`) and Cloudflare Pages static headers remain intact.
 - [ ] Any new Flagship Paper or Era Journal chapter passes `site_validate_content` with 0 errors (valid Zod frontmatter, consistent honest-debt verdict, valid Lean anchors, balanced KaTeX math).

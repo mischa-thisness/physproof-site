@@ -2,7 +2,7 @@
 
 `physproof-site` ships with a **zero-dependency, Python 3.9+ stdlib AI-native control plane** (`mcp/physproof_site_mcp.py`) that gives autonomous agents full read, search, Lean-source inspection, schema-validated MDX authoring, content auditing, and static-build execution over:
 
-- **Universal Stdio MCP (Default):** `python3 mcp/physproof_site_mcp.py` (macOS / Windows / Linux, zero `pip` installs)
+- **Universal Stdio MCP (Default):** `npm run mcp`, or `python3 mcp/physproof_site_mcp.py` (`python` / `py -3` on Windows); macOS / Windows / Linux, zero `pip` installs
 - **Streamable HTTP MCP:** `POST http://127.0.0.1:18436/mcp` (JSON-RPC 2.0, MCP protocol versions `2024-11-05` through `2026-01-26`)
 - **Local REST API v1 + OpenAPI 3.1:** `GET http://127.0.0.1:18436/openapi.json` & `/api/v1/*`
 - **Live Server-Sent Events (SSE):** `GET http://127.0.0.1:18436/api/v1/events`
@@ -27,12 +27,14 @@ Works out of the box with **Claude Desktop, Claude Code, Antigravity, Cursor, Co
 }
 ```
 
+`command` must name a Python 3.9+ interpreter: `python3` on macOS/Linux, usually `python` or `py` on Windows (where `python3` is often missing or the Store stub). `npm run -s mcp -- --print-config claude` prints this block with the absolute path of the interpreter that ran it, which works on every OS.
+
 ### Option B — Streamable HTTP MCP + REST + SSE
 
 Start the local HTTP server:
 
 ```bash
-python3 mcp/physproof_site_mcp.py --http --port 18436
+npm run mcp:http   # = python mcp/physproof_site_mcp.py --http --port 18436, via scripts/py.mjs
 ```
 
 The HTTP listener always requires `Authorization: Bearer <token>`. If no token is configured (`PHYSPROOF_SITE_MCP_TOKEN`, `--token-file <file>`, `agent_remote_token` in `~/.config/physproof-site/config.json`, or the deprecated `--token`, whose value shows up in the process list), the server generates a random one on first start, stores it in `~/.config/physproof-site/http-token` (user-only file) and prints that path, not the value. Stdio proxy mode (`PHYSPROOF_SITE_MCP_URL`) reads the same file automatically.
@@ -67,7 +69,7 @@ Connect from **Antigravity, Cursor, Claude Code, Codex, Windsurf, or OpenAI Agen
 Generate ready-to-paste configs for any client:
 
 ```bash
-python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antigravity|codex|vscode]
+npm run -s mcp -- --print-config [http|stdio|claude|cursor|antigravity|codex|vscode]
 ```
 
 *(Set `PHYSPROOF_SITE_MCP_URL=http://127.0.0.1:18436` if you want stdio mode to proxy to a running HTTP instance. Once it is set, stdio mode never runs a call locally: if the remote is unreachable, times out or fails, the client gets a JSON-RPC `-32000 proxy_unavailable` error for that request. Plain `http://` is only accepted for loopback hosts; use `https://` for anything else.)*
@@ -110,7 +112,7 @@ python3 mcp/physproof_site_mcp.py --print-config [http|stdio|claude|cursor|antig
 
 ```bash
 # Start HTTP server
-python3 mcp/physproof_site_mcp.py --http --port 18436
+npm run mcp:http
 
 # Every request needs the Bearer token (generated file shown; or use $PHYSPROOF_SITE_MCP_TOKEN)
 AUTH="Authorization: Bearer $(cat ~/.config/physproof-site/http-token)"
@@ -153,5 +155,5 @@ curl -N -H "$AUTH" http://127.0.0.1:18436/api/v1/events
 - **Isolated Self-Test (Zero Repo Mutation):**
 
 ```bash
-python3 mcp/physproof_site_mcp.py --self-test
+npm run mcp:test   # or: python3 mcp/physproof_site_mcp.py --self-test (python / py -3 on Windows)
 ```

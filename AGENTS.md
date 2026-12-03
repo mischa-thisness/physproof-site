@@ -23,4 +23,4 @@ Read `README.md`, `llms.txt`, and `mcp/README.md` for architecture, routes, data
 ## Engineering Guardrails
 - **Never break production deploy:** Keep `.github/workflows/ci.yml` (its `deploy` job publishes only the `dist/` that the `verify` job built and checked; keep `needs: verify` and the push-to-main guard), `public/_headers`, `public/api/*`, `public/data/*`, `public/atlas/`, `public/argon/`, and `npm run build` working cleanly.
 - **Portable paths only:** `scripts/extract-early.py` and `scripts/build-visualizers.mjs` resolve paths via `PHYSPROOF_EARLY_DIR`, `PHYSPROOF_SITE_DIR`, and optional `PHYSPROOF_KV_BACKUP_DIR` with clean relative fallbacks. Never commit personal home paths, hostnames, emails, or tokens.
-- **Verify every change:** Run `python3 mcp/physproof_site_mcp.py --self-test` and `npm run build` before finishing.
+- **Verify every change:** Run `npm run mcp:test` (the MCP self-test; `python3 mcp/physproof_site_mcp.py --self-test` also works where `python3` exists) and `npm run build` before finishing.
