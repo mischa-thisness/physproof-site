@@ -34,11 +34,15 @@ npm run lint
 python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # Windows: .venv\Scripts\pip
 PYTHON=.venv/bin/python npm run lint:py                                # Windows: set PYTHON=.venv\Scripts\python
 
-# 6. Run full production static build -> dist/
+# 6. Unit/component tests (vitest, tests/) and the public/data contract
+npm test
+npm run check:data
+
+# 7. Run full production static build -> dist/
 npm run build
 
 # Or everything CI's verify job checks, in one command (DOMPurify pin, type
-# check, lint, build, CSP hashes, links, extractor and MCP self-tests, privacy
+# check, lint, data contract, tests, build, CSP hashes, links, extractor and MCP self-tests, privacy
 # scan). Step 5 (lint:py) is separate because it needs requirements-dev.txt.
 npm run verify
 ```
@@ -71,7 +75,7 @@ Always preview writes with `dry_run: true` first, then run `site_validate_conten
 
 `.github/workflows/ci.yml` builds, checks and deploys; `.github/workflows/codeql.yml` runs CodeQL code scanning (JavaScript/TypeScript, Python and the workflow files) on pushes to `main`, pull requests and weekly, and never touches the deploy. `ci.yml` has four jobs:
 
-1. **`verify`** runs on every pull request and on every push to `main`: `npm ci`, the `astro check` type check, ESLint, ruff and `mypy --strict`, the Astro build, the `dist/` output checks, the Python/Node syntax checks, the MCP self-test, the zero-PII & secret scan (`scripts/privacy-scan.py`) and a check that `public/vendor/purify.min.js` is the DOMPurify version in `package-lock.json`. It references no secrets. On `main` it finishes by uploading `dist/` as the `verified-dist` artifact.
+1. **`verify`** runs on every pull request and on every push to `main`: `npm ci`, the `astro check` type check, ESLint, ruff and `mypy --strict`, the `public/data` contract, the vitest suite, the Astro build, the `dist/` output checks, the Python/Node syntax checks, the MCP self-test, the zero-PII & secret scan (`scripts/privacy-scan.py`) and a check that `public/vendor/purify.min.js` is the DOMPurify version in `package-lock.json`. It references no secrets. On `main` it finishes by uploading `dist/` as the `verified-dist` artifact.
 2. **`deploy`** has `needs: verify`, so a failing check blocks the release. It checks out no code and runs no install or build; it downloads `verified-dist` and publishes exactly those files with the `wrangler` version locked in `package-lock.json` (an exact devDependency that `verify` reads and passes on). It is the only job that receives `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`, and it runs in the `production` environment.
 3. **`verify-windows`** repeats the build and the extractor and MCP self-tests on `windows-latest` (the MCP server has Windows-only code paths, and `scripts/py.mjs` picks a different interpreter there). It is not a prerequisite of `deploy`, which publishes the Linux `verify` build.
 4. **`audit`** runs `npm audit --omit=dev --audit-level=high` against `package-lock.json`. It is not yet a prerequisite of `deploy`, because the current Astro 5 lockfile carries advisories that are only fixed in a later Astro major; make it one (`needs: [verify, audit]`) once it passes on `main`.

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Pause, RotateCcw, SkipForward, ArrowRight } from 'lucide-react';
 import type { EraLink } from '../lib/site-index';
+import { interpolateMetrics, type CurvePoint } from '../lib/live-replay';
 
 interface EraDef {
   lo: number;
@@ -16,14 +17,6 @@ interface Milestone {
   note: string;
 }
 
-interface CurvePoint {
-  n: number;
-  done: number;
-  open: number;
-  nodes: number;
-  ts: number | null;
-  commit: string;
-}
 
 interface SessionItem {
   n: number;
@@ -130,25 +123,7 @@ export default function LiveReplayApp({ eras }: Props) {
 
   // Interpolate metrics between the sampled commits, which the extractor places on sessions by
   // commit date (several can share a session; the latest one at or before the playhead wins).
-  const metrics = useMemo(() => {
-    if (!data || data.curve.length === 0) {
-      return { done: 0, open: 0, nodes: 0, commit: '' };
-    }
-    const pts = data.curve;
-    if (session < pts[0].n) return pts[0];
-    let i = 0;
-    while (i + 1 < pts.length && pts[i + 1].n <= session) i++;
-    const a = pts[i];
-    const b = pts[i + 1];
-    if (!b || a.n === session) return a;
-    const t = (session - a.n) / Math.max(1, b.n - a.n);
-    return {
-      done: Math.round(a.done + (b.done - a.done) * t),
-      open: Math.round(a.open + (b.open - a.open) * t),
-      nodes: Math.round(a.nodes + (b.nodes - a.nodes) * t),
-      commit: t < 0.5 ? a.commit : b.commit,
-    };
-  }, [data, session]);
+  const metrics = useMemo(() => interpolateMetrics(data?.curve ?? [], session), [data, session]);
 
   // Session of the last sampled commit; readouts past it hold that checkpoint's values.
   const lastSampled = data && data.curve.length ? data.curve[data.curve.length - 1].n : 0;

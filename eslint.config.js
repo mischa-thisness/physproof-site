@@ -12,7 +12,7 @@ export default defineConfig(
     // Generated or vendored output: public/vendor/*.js and the visualizer
     // shells are esbuild bundles from PhysProof-early, public/data and
     // public/api come from scripts/extract-early.py.
-    ignores: ['dist/', '.astro/', 'node_modules/', 'public/', '.extract-staging/'],
+    ignores: ['dist/', '.astro/', 'node_modules/', 'public/', '.extract-staging/', '.venv/'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

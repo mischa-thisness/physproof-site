@@ -181,6 +181,7 @@ physproof-site/
 │   ├── components/                 # React 19 islands (ExplorerApp, LiveReplayApp, ChronicleIndex, CommandSearch, CitationBox)
 │   ├── layouts/                    # MonographLayout.astro (OpenGraph, theme toggle, self-hosted fonts)
 │   ├── lib/ledger.ts               # Typed loaders for ledger.json & papers-archive.json
+│   ├── lib/explorer.ts, live-replay.ts # Pure island helpers (deep links, source window, curve interpolation), unit-tested
 │   ├── pages/                      # Static Astro routes + sitemap.xml.ts
 │   └── styles/global.css           # Tailwind CSS v4 Swiss editorial typography & tokens
 ├── public/
@@ -202,12 +203,14 @@ physproof-site/
 │   ├── extract-early.py            # Optional read-only extractor (PhysProof-early -> public/)
 │   ├── privacy-scan.py             # Zero-PII, hardcoded-path & secret scan (CI; `npm run check:privacy`)
 │   ├── check-csp.mjs               # Keeps the CSP script-src hashes in public/_headers in step with dist/ (CI; `npm run check:csp`)
+│   ├── validate-data.mjs           # Zod shapes & cross-file invariants of public/data (CI; `npm run check:data`)
 │   ├── check-links.mjs             # Fails on root-relative links (dist/ and vendored bundles) with no page or _redirects rule (CI; `npm run check:links`)
 │   └── build-visualizers.mjs       # Optional esbuild bundler for 2D Atlas & 3D Argon
 ├── .github/dependabot.yml          # Weekly grouped npm & GitHub Actions update PRs
 ├── .github/workflows/
 │   ├── ci.yml                      # verify (build, MCP self-test, zero-PII & secret scan) -> deploy (Cloudflare Pages, main only)
 │   └── codeql.yml                  # CodeQL code scanning (JS/TS, Python, workflows)
+├── tests/                          # vitest unit & component tests (`npm test`; config in vitest.config.ts)
 ├── eslint.config.js                # ESLint flat config (`npm run lint`); type check is `npm run check` (astro check)
 ├── .prettierrc.json & .editorconfig # Code formatting house style (Prettier + prettier-plugin-astro)
 ├── pyproject.toml                  # ruff & mypy --strict config for mcp/ and scripts/ (`npm run lint:py`)

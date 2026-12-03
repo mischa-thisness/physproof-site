@@ -9,6 +9,7 @@ import {
   Compass,
   Box,
 } from 'lucide-react';
+import { defaultSourceWindow, parseLineParam, resolveModuleParam, sourceLines } from '../lib/explorer';
 
 interface ModuleEntry {
   m: string;
@@ -51,25 +52,6 @@ const VERDICT_META: Record<ModuleEntry['v'], { label: string; cls: string }> = {
 };
 
 const INDEX_URL = '/data/modules-index.json';
-
-/**
- * Resolve a `?module=` deep link: an exact file path or module name wins; otherwise a
- * suffix match on a path ('/') or module ('.') boundary is accepted only when unique.
- */
-function resolveModuleParam(
-  modules: ModuleEntry[],
-  q: string
-): { hit: ModuleEntry | null; ambiguous: boolean } {
-  const exact = modules.find((x) => x.f === q || x.m === q);
-  if (exact) return { hit: exact, ambiguous: false };
-  const trimmed = q.replace(/^\/+/, '');
-  if (!trimmed) return { hit: null, ambiguous: false };
-  const suffix = modules.filter(
-    (x) => x.f.endsWith('/' + trimmed) || x.m.endsWith('.' + trimmed)
-  );
-  if (suffix.length === 1) return { hit: suffix[0], ambiguous: false };
-  return { hit: null, ambiguous: suffix.length > 1 };
-}
 
 const LEAN_KW = new Set([
   'theorem', 'lemma', 'def', 'structure', 'inductive', 'class', 'instance', 'axiom',
@@ -279,7 +261,8 @@ export default function ExplorerApp() {
           const { hit, ambiguous } = resolveModuleParam(payload.modules, qMod);
           if (hit) {
             setSelected(hit);
-            if (qLine && /^\d+$/.test(qLine)) setTargetLine(Number(qLine));
+            const line = parseLineParam(qLine);
+            if (line) setTargetLine(line);
             return;
           }
           // Several modules share that suffix: list the candidates instead of guessing.
@@ -401,24 +384,13 @@ export default function ExplorerApp() {
   }, [data]);
 
   // Drop one trailing newline so the count matches the extractor's splitlines()-based `loc`.
-  const lines = useMemo(
-    () => (sourceText ? sourceText.replace(/\r?\n$/, '').split('\n') : []),
-    [sourceText]
-  );
+  const lines = useMemo(() => sourceLines(sourceText), [sourceText]);
 
   // Keep large Lean files (e.g. StonesTheorem.lean ~5k LOC) instant (<15ms) via windowed slice.
   // The default window is derived during render from (lines, targetLine), so the target row
   // already exists in the same commit that delivers the source text.
   const windowKey = `${selected?.f ?? ''}|${lines.length}|${targetLine ?? ''}`;
-  const defaultWindow = useMemo(() => {
-    const total = lines.length;
-    if (total === 0) return { start: 1, end: 360 };
-    if (targetLine && targetLine > 0) {
-      const t = Math.min(targetLine, total);
-      return { start: Math.max(1, t - 140), end: Math.min(total, t + 220) };
-    }
-    return { start: 1, end: Math.min(total, 360) };
-  }, [lines.length, targetLine]);
+  const defaultWindow = useMemo(() => defaultSourceWindow(lines.length, targetLine), [lines.length, targetLine]);
   const sourceWindow =
     windowOverride && windowOverride.key === windowKey ? windowOverride : defaultWindow;
   const setSourceWindow = (
