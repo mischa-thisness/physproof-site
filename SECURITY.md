@@ -7,7 +7,7 @@
 1. **Static Public Exhibition (`https://physproof.thisness.us`):**
    - 100% static HTML, CSS, JavaScript, WebAssembly, and pre-sharded JSON served from Cloudflare Pages CDN.
    - Zero server-side runtime database, zero user authentication, zero KV/Durable Objects, zero telemetry cookies.
-   - HTTP hardening headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`) are declared in `public/_headers`.
+   - HTTP hardening headers are declared in `public/_headers`: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security` (1 year, includeSubDomains), `X-Frame-Options: SAMEORIGIN`, a `Permissions-Policy` that disables camera, microphone, geolocation, payment and USB, and an enforced CSP limited to `frame-ancestors`/`base-uri`/`object-src`/`form-action`. The full CSP (`script-src` with sha256 hashes of every inline script, `wasm-unsafe-eval` for Argon) currently ships as `Content-Security-Policy-Report-Only`; `npm run check:csp` (run in CI after the build) fails when an inline script is missing from it, and `node scripts/check-csp.mjs --write` regenerates the hashes.
 
 2. **Local AI-Native MCP / REST / SSE Server (`mcp/physproof_site_mcp.py`):**
    - **Loopback-Only Default:** `--http` binds strictly to `127.0.0.1:18436` by default and refuses non-loopback binds (`0.0.0.0`, LAN, or Tailscale interfaces) unless a Bearer token (`PHYSPROOF_SITE_MCP_TOKEN` or `--token-file`) of at least 32 characters is explicitly configured. Non-loopback listeners must also use TLS (`--tls-cert`/`--tls-key`) or be started with `--insecure-plain-http`, which is meant only for networks that already encrypt traffic (Tailscale/WireGuard).

@@ -87,9 +87,26 @@ export interface ArchivePaper {
   formats: string[];
 }
 
+// Corpus URLs are rendered as hrefs; only absolute https URLs are allowed, so a poisoned
+// ledger.json cannot inject a javascript:/data: link. Fails the build instead of rendering it.
+function requireHttpsUrl(value: unknown, field: string): string {
+  let url: URL | null = null;
+  try {
+    url = typeof value === 'string' ? new URL(value) : null;
+  } catch {
+    url = null;
+  }
+  if (!url || url.protocol !== 'https:') {
+    throw new Error(`public/data/ledger.json: ${field} must be an absolute https:// URL, got ${JSON.stringify(value)}`);
+  }
+  return url.href;
+}
+
 export function getLedger(): LedgerData {
   const p = path.resolve(process.cwd(), 'public/data/ledger.json');
-  return JSON.parse(fs.readFileSync(p, 'utf8')) as LedgerData;
+  const ledger = JSON.parse(fs.readFileSync(p, 'utf8')) as LedgerData;
+  requireHttpsUrl(ledger.corpus?.public_lean_repo, 'corpus.public_lean_repo');
+  return ledger;
 }
 
 export function getPapersArchive(): { total: number; papers: ArchivePaper[] } {
