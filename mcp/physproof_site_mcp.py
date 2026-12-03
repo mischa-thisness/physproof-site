@@ -3741,7 +3741,34 @@ def _assert(cond: bool, msg: str) -> None:
         raise AssertionError(msg)
 
 
+# Server settings read from the environment; the self-test runs with none of them set.
+SELF_TEST_ISOLATED_ENV_PREFIXES = ("PHYSPROOF_SITE_MCP_", "PHYSPROOF_SITE_ALLOW_")
+
+
 def run_self_test(repo_root: pathlib.Path) -> int:
+    """Run the self-test isolated from the user's config file, token file and PHYSPROOF_SITE_* settings.
+
+    A user who disabled the server (PHYSPROOF_SITE_MCP_ENABLED=false or agent_mcp_enabled: false) can
+    still run it; every value is restored afterwards.
+    """
+    global CONFIG_PATH, HTTP_TOKEN_PATH
+    saved_env = {k: v for k, v in os.environ.items() if k.upper().startswith(SELF_TEST_ISOLATED_ENV_PREFIXES)}
+    saved_paths = (CONFIG_PATH, HTTP_TOKEN_PATH)
+    with tempfile.TemporaryDirectory(prefix="physproof-site-mcp-config-") as cfg_dir:
+        for k in saved_env:
+            os.environ.pop(k, None)
+        CONFIG_PATH = pathlib.Path(cfg_dir) / "config.json"
+        HTTP_TOKEN_PATH = pathlib.Path(cfg_dir) / "http-token"
+        try:
+            return _run_self_test_suite(repo_root)
+        finally:
+            CONFIG_PATH, HTTP_TOKEN_PATH = saved_paths
+            for k in [k for k in os.environ if k.upper().startswith(SELF_TEST_ISOLATED_ENV_PREFIXES)]:
+                os.environ.pop(k, None)
+            os.environ.update(saved_env)
+
+
+def _run_self_test_suite(repo_root: pathlib.Path) -> int:
     print(f"Running isolated self-test for {SERVER_NAME} v{SERVER_VERSION}...")
     passed = 0
 
@@ -3898,6 +3925,9 @@ def run_self_test(repo_root: pathlib.Path) -> int:
             class _Redirector(http.server.BaseHTTPRequestHandler):
                 def do_POST(self) -> None:  # noqa: N802
                     hits.append(self.path)
+                    # Drain the body first: closing with unread data resets the socket on Windows, and the
+                    # client then sees ConnectionAbortedError instead of the 307.
+                    self.rfile.read(int(self.headers.get("Content-Length") or 0))
                     self.send_response(307)
                     self.send_header("Location", "/target")
                     self.send_header("Content-Length", "0")
@@ -4559,7 +4589,8 @@ def run_self_test(repo_root: pathlib.Path) -> int:
                 finally:
                     engine.site_status = orig_status  # type: ignore[assignment]
 
-                # 6f. Master kill switch -> 503
+                # 6f. Master kill switch -> 503 (environment variable and config file)
+                prev_enabled = os.environ.get("PHYSPROOF_SITE_MCP_ENABLED")
                 os.environ["PHYSPROOF_SITE_MCP_ENABLED"] = "false"
                 try:
                     urllib.request.urlopen(urllib.request.Request(f"{base}/api/v1/status", headers=auth_h), timeout=5)
@@ -4567,7 +4598,16 @@ def run_self_test(repo_root: pathlib.Path) -> int:
                 except urllib.error.HTTPError as e:
                     _assert(e.code == 503, f"expected 503 when disabled, got {e.code}")
                 finally:
-                    os.environ.pop("PHYSPROOF_SITE_MCP_ENABLED", None)
+                    if prev_enabled is None:
+                        os.environ.pop("PHYSPROOF_SITE_MCP_ENABLED", None)
+                    else:
+                        os.environ["PHYSPROOF_SITE_MCP_ENABLED"] = prev_enabled
+                CONFIG_PATH.write_text(json.dumps({"agent_mcp_enabled": False}), encoding="utf-8")
+                try:
+                    _assert(not is_mcp_enabled(), "config agent_mcp_enabled=false ignored")
+                    _expect_http_error(urllib.request.Request(f"{base}/api/v1/status", headers=auth_h), 503, "config kill switch")
+                finally:
+                    CONFIG_PATH.unlink()
             finally:
                 srv.shutdown()
                 srv.server_close()
