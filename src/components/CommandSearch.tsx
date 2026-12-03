@@ -30,11 +30,14 @@ const STATIC_ENTRIES: SearchEntry[] = [
   { kind: 'journal', title: 'Dispatches from the Provers: Claude & GPT-6 Astra', subtitle: 'Curated Nature essays from the autonomous proving agents', href: '/journal/10-agent-natures', badge: 'DISPATCH' },
 ];
 
+const MODULES_INDEX_URL = '/data/modules-index.json';
+
 export default function CommandSearch() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [modules, setModules] = useState<SearchEntry[]>([]);
-  const [loadingMods, setLoadingMods] = useState(false);
+  // Fetch only from 'idle'; an error stays an error until the user presses Retry.
+  const [loadState, setLoadState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -52,13 +55,22 @@ export default function CommandSearch() {
 
   useEffect(() => {
     if (!open) return;
-    setTimeout(() => inputRef.current?.focus(), 30);
-    if (modules.length > 0 || loadingMods) return;
-    setLoadingMods(true);
-    fetch('/data/modules-index.json')
-      .then((r) => (r.ok ? r.json() : null))
+    // Each fresh open gets one new attempt after an earlier failure (never a loop).
+    setLoadState((s) => (s === 'error' ? 'idle' : s));
+    const t = window.setTimeout(() => inputRef.current?.focus(), 30);
+    return () => window.clearTimeout(t);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || loadState !== 'idle') return;
+    setLoadState('loading');
+    fetch(MODULES_INDEX_URL)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((data) => {
-        if (!data?.modules) return;
+        if (!Array.isArray(data?.modules)) throw new Error('malformed index payload');
         const mapped: SearchEntry[] = data.modules.map((m: any) => ({
           kind: 'module',
           title: m.m,
@@ -67,10 +79,13 @@ export default function CommandSearch() {
           badge: m.v === 'pure' ? 'PURE' : m.v === 'open_sorry' ? 'OPEN SORRY' : m.v === 'permanent' ? 'PERMANENT' : 'AXIOM',
         }));
         setModules(mapped);
+        setLoadState('done');
       })
-      .catch(() => {})
-      .finally(() => setLoadingMods(false));
-  }, [open, modules.length, loadingMods]);
+      .catch((e) => {
+        console.error(`[search] failed to load ${MODULES_INDEX_URL}:`, e);
+        setLoadState('error');
+      });
+  }, [open, loadState]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -169,7 +184,21 @@ export default function CommandSearch() {
             </div>
 
             <div className="px-4 py-2 border-t border-[var(--rule)] bg-[var(--surface)] flex items-center justify-between font-mono-coord text-[10px] text-[var(--ink-3)]">
-              <span>{modules.length > 0 ? `${modules.length.toLocaleString()} LEAN MODULES INDEXED` : 'INDEXING MODULES…'}</span>
+              {loadState === 'error' ? (
+                <span role="alert" className="flex items-center gap-2 text-[var(--accent)]">
+                  <span>MODULE INDEX FAILED TO LOAD</span>
+                  <button
+                    type="button"
+                    onClick={() => setLoadState('idle')}
+                    className="px-1.5 py-0.5 border border-[var(--accent)] bg-transparent text-[var(--accent)] cursor-pointer font-mono-coord text-[10px]"
+                  >
+                    RETRY
+                  </button>
+                  <a href={MODULES_INDEX_URL} className="underline text-[var(--accent)]">JSON</a>
+                </span>
+              ) : (
+                <span>{loadState === 'done' ? `${modules.length.toLocaleString()} LEAN MODULES INDEXED` : 'INDEXING MODULES…'}</span>
+              )}
               <span>ESC TO CLOSE</span>
             </div>
           </div>
