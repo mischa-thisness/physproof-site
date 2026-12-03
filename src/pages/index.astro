@@ -377,3 +377,17 @@ const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%
     </div>
   </section>
 </MonographLayout>
+
+<script>
+  // v1 source-viewer links ("/?file=<path>#L<line>", still emitted by old bookmarks and the
+  // vendored Atlas bundle) land here; Cloudflare redirects cannot match a query string, so send
+  // them to the module explorer instead of showing the home page.
+  const legacyFile = new URLSearchParams(window.location.search).get('file');
+  if (legacyFile) {
+    const line = /^#L(\d+)/.exec(window.location.hash)?.[1];
+    const target = new URL('/explore', window.location.origin);
+    target.searchParams.set('module', legacyFile);
+    if (line && Number(line) > 0) target.searchParams.set('line', String(Number(line)));
+    window.location.replace(target.pathname + target.search);
+  }
+</script>
