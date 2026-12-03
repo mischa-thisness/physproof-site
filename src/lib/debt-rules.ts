@@ -7,8 +7,10 @@
 // These rules are enforced at build time by src/content.config.ts and are
 // mirrored one-to-one in mcp/physproof_site_mcp.py (paper_debt_count_errors and
 // paper_debt_data_errors). Keep the two in step when a rule changes.
-import fs from 'node:fs';
-import path from 'node:path';
+// Imported (bundled by Vite) rather than read via process.cwd(), so content validation
+// works from any working directory and with `astro build --root`.
+import modulesIndexJson from '../../public/data/modules-index.json';
+import papersArchiveJson from '../../public/data/papers-archive.json';
 
 export type EpistemicVerdict = 'pure' | 'axiom_backed' | 'open_sorry' | 'permanent';
 
@@ -146,12 +148,10 @@ export function debtDataIssues(p: PaperDebtFields, ref: DebtReferenceData): Debt
 
 let cachedReference: DebtReferenceData | null = null;
 
-/** Reads the two committed data files once per process (build time only). */
+/** Indexes the two committed data files once per process (build time only). */
 export function loadDebtReferenceData(): DebtReferenceData {
   if (cachedReference) return cachedReference;
-  const dataDir = path.resolve(process.cwd(), 'public/data');
-
-  const index = JSON.parse(fs.readFileSync(path.join(dataDir, 'modules-index.json'), 'utf8')) as {
+  const index = modulesIndexJson as unknown as {
     modules: { f: string; v: EpistemicVerdict }[];
   };
   const moduleVerdicts = new Map<string, EpistemicVerdict>();
@@ -159,7 +159,7 @@ export function loadDebtReferenceData(): DebtReferenceData {
     if (m.v in VERDICT_RANK) moduleVerdicts.set(m.f, m.v);
   }
 
-  const archive = JSON.parse(fs.readFileSync(path.join(dataDir, 'papers-archive.json'), 'utf8')) as {
+  const archive = papersArchiveJson as unknown as {
     papers: { slug: string; anchors: number; closure: number; axioms: number | null; sorrys: number | null }[];
   };
   const manifests = new Map<string, ArchiveManifest>();

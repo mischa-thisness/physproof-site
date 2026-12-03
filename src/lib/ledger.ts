@@ -1,5 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
+// The data files are imported (bundled by Vite at build time) rather than read via
+// process.cwd(), so the build works from any working directory and with --root.
+import ledgerJson from '../../public/data/ledger.json';
+import papersArchiveJson from '../../public/data/papers-archive.json';
 
 export interface LedgerLandmark {
   id: string;
@@ -103,13 +105,11 @@ function requireHttpsUrl(value: unknown, field: string): string {
 }
 
 export function getLedger(): LedgerData {
-  const p = path.resolve(process.cwd(), 'public/data/ledger.json');
-  const ledger = JSON.parse(fs.readFileSync(p, 'utf8')) as LedgerData;
+  const ledger = ledgerJson as unknown as LedgerData;
   requireHttpsUrl(ledger.corpus?.public_lean_repo, 'corpus.public_lean_repo');
   return ledger;
 }
 
 export function getPapersArchive(): { total: number; papers: ArchivePaper[] } {
-  const p = path.resolve(process.cwd(), 'public/data/papers-archive.json');
-  return JSON.parse(fs.readFileSync(p, 'utf8'));
+  return papersArchiveJson as unknown as { total: number; papers: ArchivePaper[] };
 }
