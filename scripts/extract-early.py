@@ -348,6 +348,84 @@ def place_curve(raw_samples, sessions):
     return sorted(curve, key=lambda c: (c["n"], c["ts"] or 0))
 
 
+PAPER_MD_PREFERENCE = ("paper.md", "index.md", "main.md", "{slug}.md", "readme.md")
+# "**Status:** ...", "**Source:** ...", "Author: ...", "Published at ...": front matter, not prose.
+_META_PARA = re.compile(r"^(?:\*\*[^*\n]{1,40}:\*\*|\*\*[^*\n]{1,40}\*\*:|[A-Z][\w /-]{0,30}:\s|Published at\b|Version\s+\d)")
+_GUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
+_PLAN_SUFFIX = re.compile(r"\s+[—–-]\s+(?:chapter plan|media contract)\b.*$", re.I)
+_SUMMARY_LABEL = re.compile(r"^(?:one-sentence\s+)?summary(?:\s+for\s+the\s+reader)?\s*[.:]\s*", re.I)
+
+
+def pick_paper_markdown(d):
+    """The manuscript's main markdown file: paper/index/main/<slug>/README.md in that order, then the largest."""
+    md = {f.name.lower(): f for f in d.glob("*.md") if f.is_file()}
+    for name in PAPER_MD_PREFERENCE:
+        name = name.format(slug=d.name.lower())
+        if name in md:
+            return md[name]
+    return max(md.values(), key=lambda f: (f.stat().st_size, f.name)) if md else None
+
+
+def markdown_paragraphs(text):
+    """Yield (preceding heading, paragraph) with hard-wrapped lines joined; code blocks dropped."""
+    heading, buf, fenced = "", [], False
+    for raw in text.splitlines() + [""]:
+        ln = raw.strip()
+        if ln.startswith("```"):
+            fenced = not fenced
+            buf = []
+            continue
+        if fenced:
+            continue
+        if not ln or ln.startswith("#"):
+            if buf:
+                yield heading, " ".join(buf)
+                buf = []
+            if ln.startswith("#"):
+                heading = re.sub(r"^#+\s*", "", ln)
+            continue
+        buf.append(ln)
+
+
+def excerpt_from_markdown(text, limit=240):
+    """First full prose paragraph (the abstract's, if there is one), cut at a word boundary."""
+    candidates = []
+    has_heading = any(ln.lstrip().startswith("#") for ln in text.splitlines())
+    for heading, para in markdown_paragraphs(text):
+        if has_heading and heading == "":  # masthead/generator lines above the first heading
+            continue
+        if para.startswith((">", "|", "-", "* ", "+ ", "<", "!", "[", "`", "$$", "---")) or _GUID.search(para):
+            continue
+        if re.match(r"\d+[.)]\s", para):  # numbered list item
+            continue
+        if _META_PARA.match(para) or (para.startswith("*") and para.endswith("*") and not para.startswith("**")):
+            continue
+        prose = _SUMMARY_LABEL.sub("", clean_prose(para))
+        if len(prose) < 80:
+            continue
+        if heading.lower().startswith("abstract"):
+            candidates.insert(0, prose)
+            break
+        candidates.append(prose)
+    if not candidates:
+        return ""
+    prose = candidates[0]
+    if len(prose) <= limit:
+        return prose
+    return prose[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
+def paper_title_excerpt(d, pm):
+    """(title, excerpt) for a legacy Papers/<slug>/ directory; the manifest title wins."""
+    mf = pick_paper_markdown(d)
+    text = mf.read_text(encoding="utf-8", errors="replace") if mf else ""
+    title = pm.get("title")
+    if not title:
+        h1 = next((ln.strip()[2:].strip() for ln in text.splitlines()[:40] if ln.strip().startswith("# ")), "")
+        title = _PLAN_SUFFIX.sub("", h1) or d.name.replace("-", " ").title()
+    return clean_prose(title), excerpt_from_markdown(text)
+
+
 def reproject_committed_api():
     """Apply the allowlist to the committed public/api/state and /api/events (no corpus needed).
 
@@ -900,24 +978,7 @@ def generate(pub):
     for d in paper_dirs:
         slug = d.name
         pm = paper_manifests.get(slug) or {}
-        # Try finding title & excerpt from markdown
-        title = pm.get("title") or slug.replace("-", " ").title()
-        excerpt = ""
-        md_files = sorted(d.glob("*.md"))
-        for mf in md_files:
-            if mf.name.lower() in ("paper.md", "index.md", "main.md", "readme.md") or not excerpt:
-                txt = mf.read_text(encoding="utf-8", errors="replace")
-                for ln in txt.splitlines()[:12]:
-                    if ln.strip().startswith("# "):
-                        title = ln.strip()[2:].strip()
-                        break
-                for ln in txt.splitlines()[1:45]:
-                    s = ln.strip()
-                    if len(s) > 45 and not s.startswith(("#", ">", "|", "-", "*", "```", "<", "!", "---")):
-                        excerpt = re.sub(r"[*_`]+", "", s)[:240]
-                        break
-                if excerpt:
-                    break
+        title, excerpt = paper_title_excerpt(d, pm)
         exts = sorted({f.suffix.lstrip(".") for f in d.rglob("*") if f.is_file() and f.suffix})
         def count_or_int(val):
             if isinstance(val, int):
@@ -929,7 +990,7 @@ def generate(pub):
         archive_papers.append({
             "slug": slug,
             "title": clean_prose(title),
-            "excerpt": clean_prose(excerpt)[:240],
+            "excerpt": excerpt,
             "flagshipSlug": FLAGSHIP_MAP.get(slug),
             "anchors": count_or_int(pm.get("anchor_modules")),
             "closure": count_or_int(pm.get("closure_modules")),
@@ -1053,8 +1114,23 @@ def self_test():
         (src / "detail-abc-d1.json").write_text("{}", encoding="utf-8")
         got, gz, shards = find_atlas_inputs(src)
         assert got["hash"] == "abc" and gz.name == "atlas-abc.bin.gz" and sorted(shards) == ["d0", "d1"]
+    # Archive titles/excerpts: preferred file over alphabetical order, whole paragraphs, no front matter.
+    with tempfile.TemporaryDirectory() as tmp:
+        d = pathlib.Path(tmp) / "demo-paper"
+        d.mkdir()
+        (d / "AUDIT-2026.md").write_text("# Audit notes\n\nHEAD by five agents; deltas captured in a file that is long enough.\n", encoding="utf-8")
+        (d / "README.md").write_text(
+            "<!-- generated -->\nMasthead line above the title that should never become the excerpt text at all.\n\n"
+            "# Demo Paper — Chapter Plan (v2)\n\n**Status:** V1 · 2026-01-01\nAuthor: someone\n\n"
+            "## Abstract\n\nThe first sentence of the abstract is hard-wrapped\nacross two lines and keeps going "
+            "well past eighty characters.\n", encoding="utf-8")
+        title, excerpt = paper_title_excerpt(d, {})
+        assert title == "Demo Paper", title
+        assert excerpt.startswith("The first sentence of the abstract is hard-wrapped across two lines"), excerpt
+        assert paper_title_excerpt(d, {"title": "Manifest Title"})[0] == "Manifest Title"
+        assert len(excerpt_from_markdown("# T\n\n" + "word " * 100)) <= 240
     print("extract-early self-test PASSED (allowlist projection, leak guard, curve placement, "
-          "required inputs, atlas completeness).")
+          "required inputs, atlas completeness, archive excerpts).")
 
 
 if __name__ == "__main__":
