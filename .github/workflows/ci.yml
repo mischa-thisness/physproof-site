@@ -33,6 +33,7 @@ jobs:
   # reference a secret.
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       wrangler-version: ${{ steps.wrangler.outputs.version }}
     steps:
@@ -156,6 +157,7 @@ jobs:
   # in deploy's `needs`: production is built and published from `verify`.
   verify-windows:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -226,6 +228,7 @@ jobs:
       (github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' && inputs.deploy))
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions: {}
     environment:
       name: production

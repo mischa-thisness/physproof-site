@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v2.2.0] — 2026-12-04
+
+### Highlights
+- **Audit PRs #1–#7 + KaTeX `0.18.2` (`331c58a`, `b314062`):** Fixed paper debt-manifest verdicts, gated Cloudflare Pages deploy on CI, self-hosted DOMPurify (zero external CDNs), added HSTS/CSP headers, fixed `/explore` deep links, `/live` date-axis curve, and dark-mode theme override, hardened MCP server, and added full 11-step `npm run verify` (31 Vitest + 8 Python MCP tests + CSP + 791-link check).
+
 ### Changed
 - **Documentation & Sovereign Studio Visuals (`d9e58fa`, `0ce600e`):** Added Sovereign Studio hero art, hardware icons, architecture schematics, cross-OS screenshots, and an evergreen README hero banner.
 
