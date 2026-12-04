@@ -35,10 +35,10 @@
     "verify": "node scripts/build-visualizers.mjs --check-purify && npm run check && npm run lint && npm run check:data && npm test && npm run build && npm run check:csp && npm run check:links && npm run test:extract && npm run test:py && npm run check:privacy"
   },
   "dependencies": {
-    "@astrojs/mdx": "^4.3.0",
+    "@astrojs/mdx": "^8.1.6",
     "@astrojs/react": "^4.3.0",
     "@tailwindcss/vite": "^4.1.0",
-    "astro": "^5.10.0",
+    "astro": "^7.4.14",
     "katex": "^0.18.10",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
