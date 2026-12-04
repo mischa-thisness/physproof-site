@@ -40,7 +40,7 @@
     "@tailwindcss/vite": "^4.1.0",
     "astro": "^5.10.0",
     "katex": "^0.18.10",
-    "lucide-react": "^0.511.0",
+    "lucide-react": "^1.85.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "rehype-katex": "^7.0.1",
