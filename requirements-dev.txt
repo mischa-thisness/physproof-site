@@ -1,0 +1,4 @@
+# Python dev tools for `npm run lint:py` (CI installs exactly these).
+# The MCP server and scripts themselves need nothing beyond the standard library.
+ruff==0.17.6
+mypy==2.4.1

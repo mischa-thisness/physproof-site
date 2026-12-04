@@ -2,6 +2,7 @@
 import { getCollection } from 'astro:content';
 import MonographLayout from '../../layouts/MonographLayout.astro';
 import ChronicleIndex from '../../components/ChronicleIndex.tsx';
+import { eraLinks } from '../../lib/site-index';
 
 const chapters = (await getCollection('journal')).sort((a, b) => a.data.order - b.data.order);
 ---
@@ -63,9 +64,9 @@ const chapters = (await getCollection('journal')).sort((a, b) => a.data.order - 
       <div class="swiss-kicker">COMPLETE ARCHIVAL INDEX · 987 SUBSTANTIVE LOGS</div>
       <h2 class="font-serif-editorial text-2xl md:text-3xl font-semibold m-0">Searchable Session Chronicle</h2>
       <p class="text-xs text-[var(--ink-3)] m-0">
-        Note: Sessions 499–572 (74 zero-work autopilot template stubs) were transparently consolidated rather than padded.
+        Note: Sessions 499–572 (74 zero-work autopilot template stubs) were transparently consolidated rather than padded, and Session 908 landed a commit but never wrote a journal log, so 987 of 1,062 sessions have one.
       </p>
     </div>
-    <ChronicleIndex client:visible />
+    <ChronicleIndex client:visible eras={eraLinks(chapters)} />
   </section>
 </MonographLayout>

@@ -1,32 +1,34 @@
 ---
 import MonographLayout from '../layouts/MonographLayout.astro';
 import { getLedger } from '../lib/ledger';
+import { chapterLabel, getChapters, getPapers, numberWord, verdictChipClass } from '../lib/site-index';
 
 const ledger = getLedger();
 const { headline, epistemic, empirical, landmarks, dead_ends, corpus } = ledger;
 
-const flagshipShelf = [
-  { num: '01', slug: 'participatory-proof', title: 'The Participatory Proof', topic: 'AWARENESS A1–A4', verdict: 'axiom', tag: '10 axioms · 6 sorrys' },
-  { num: '02', slug: 'yang-mills-frontier', title: 'Constructive Yang–Mills & Mass Gap', topic: 'Lattice QFT & 3×3 Vault', verdict: 'axiom', tag: 'Axiom-discharged frontier' },
-  { num: '03', slug: 'proof-indigestion', title: 'Proof Indigestion & Honest Count', topic: 'Epistemic Governance', verdict: 'pure', tag: '6-bucket framework' },
-  { num: '04', slug: 'extractable-fraction', title: 'The Extractable Fraction', topic: 'Vericoding & Signal', verdict: 'pure', tag: 'Kernel audit methodology' },
-  { num: '05', slug: 'polynomial-haystack', title: 'The Polynomial Haystack', topic: 'P vs NP & Physical Search', verdict: 'pure', tag: 'Complexity barriers' },
-  { num: '06', slug: 'executable-alphabet', title: 'The Executable Alphabet', topic: 'Language of Thought', verdict: 'pure', tag: 'Formal syntax & agency' },
-  { num: '07', slug: 'validation-as-proof', title: 'Validation as Proof', topic: 'Empirical Constellation', verdict: 'pure', tag: '0 axioms · 0 sorrys' },
-  { num: '08', slug: 'it-from-bit', title: 'It from Bit in Lean 4', topic: 'Wheeler’s Thesis & Gaps', verdict: 'perm', tag: 'Sheaf of Sorries' },
-];
-
-const eraTeasers = [
-  { num: 'I', slug: '01-genesis', span: '001–100', title: 'Genesis & First Hundred' },
-  { num: 'II', slug: '02-overreach', span: '101–200', title: 'Overreach & Correction' },
-  { num: 'III', slug: '03-roadmap', span: '201–300', title: 'Rewriting the Roadmap' },
-  { num: 'IV', slug: '04-operators', span: '301–400', title: 'Unbounded Operators' },
-  { num: 'V', slug: '05-honest-count', span: '401–500', title: 'Birth of Honest Count' },
-  { num: 'VI', slug: '06-walls', span: '501–600', title: 'Learning to Wait at Walls' },
-  { num: 'VII', slug: '07-lucidity', span: '601–700', title: 'Self-Audit & Lucidity' },
-  { num: 'VIII', slug: '08-in-house', span: '701–800', title: 'Building In-House' },
-  { num: 'IX', slug: '09-synthesis', span: '801–1062', title: 'Synthesis & Archival' },
-];
+// Shelf and era grid come from the content collections (shelfTopic/shelfTag are optional overrides).
+const papers = await getPapers();
+const chapters = await getChapters();
+const flagshipShelf = papers.map((p) => ({
+  num: p.data.number,
+  slug: p.id,
+  title: p.data.title,
+  topic: p.data.shelfTopic ?? p.data.tags.slice(0, 2).join(' · '),
+  verdictClass: verdictChipClass(p.data.epistemicVerdict),
+  tag: p.data.shelfTag ?? p.data.verdictLabel,
+}));
+const eraTeasers = chapters.map((c) => ({
+  label: chapterLabel(c),
+  slug: c.id,
+  span: c.data.sessions,
+  title: c.data.title,
+}));
+const eraCount = chapters.filter((c) => c.data.eraSlug).length;
+const chronicleHeading =
+  eraCount === chapters.length
+    ? `${numberWord(eraCount)} Eras`
+    : `${numberWord(eraCount)} Eras & ${numberWord(chapters.length - eraCount)} ${chapters.length - eraCount === 1 ? 'Dispatch' : 'Dispatches'}`;
+const finalSession = corpus.final_session.toLocaleString('en-US');
 
 const totalTrack = epistemic.genuine + epistemic.axiom_discharged + epistemic.specified + epistemic.open_sorrys + epistemic.permanent_admissions;
 const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%`;
@@ -81,7 +83,7 @@ const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%
             href="/papers"
             class="px-5 py-2.5 bg-[var(--ink)] text-[var(--ground)] text-sm font-medium no-underline hover:bg-[var(--accent)] hover:text-white transition-colors"
           >
-            Read Flagship Papers (08)
+            Read Flagship Papers ({String(papers.length).padStart(2, '0')})
           </a>
           <a
             href="/explore"
@@ -172,7 +174,7 @@ const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%
           <div class="swiss-kicker">EMPIRICAL BENCHMARKS</div>
           <div class="font-mono-coord text-3xl md:text-4xl font-bold text-[var(--cobalt)]">{empirical.pass_rate_pct}%</div>
           <div class="text-xs text-[var(--ink-2)] tabular">
-            {empirical.pass_count}/{empirical.total_experiments} pass · {empirical.unique_labs} labs ({empirical.year_span})
+            {empirical.pass_count}/{empirical.total_experiments} pass · {empirical.fail_count} fail{empirical.unscored_count > 0 && ` · ${empirical.unscored_count} unscored`} · {empirical.unique_labs} labs ({empirical.year_span})
           </div>
         </div>
       </div>
@@ -236,7 +238,7 @@ const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div class="space-y-1.5">
           <div class="swiss-kicker">FIG. 02 · DISTILLED RESEARCH MONOGRAPHS</div>
-          <h2 class="font-serif-editorial text-3xl md:text-4xl font-semibold m-0">Eight Flagship Papers</h2>
+          <h2 class="font-serif-editorial text-3xl md:text-4xl font-semibold m-0">{numberWord(papers.length)} Flagship Papers</h2>
         </div>
         <div class="flex items-center gap-4 text-sm">
           <a href="/papers" class="text-[var(--ink)] font-semibold hover:text-[var(--accent)] no-underline">All Flagship Papers →</a>
@@ -262,12 +264,7 @@ const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%
             </div>
             <div class="pt-3 border-t border-[var(--rule)] flex items-center justify-between">
               <span
-                class:list={[
-                  'verdict-chip',
-                  p.verdict === 'pure' && 'verdict-pure',
-                  p.verdict === 'axiom' && 'verdict-axiom',
-                  p.verdict === 'perm' && 'verdict-perm',
-                ]}
+                class:list={['verdict-chip', p.verdictClass]}
               >
                 {p.tag}
               </span>
@@ -347,13 +344,13 @@ const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%
     </div>
   </section>
 
-  <!-- FIG. 04: THE NINE ERAS -->
+  <!-- FIG. 04: THE RESEARCH CHRONICLE (ERAS FROM THE JOURNAL COLLECTION) -->
   <section>
     <div class="swiss-wrap py-16 space-y-8">
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div class="space-y-1.5">
           <div class="swiss-kicker">FIG. 04 · THE RESEARCH CHRONICLE</div>
-          <h2 class="font-serif-editorial text-3xl md:text-4xl font-semibold m-0">Nine Eras Across 1,062 Sessions</h2>
+          <h2 class="font-serif-editorial text-3xl md:text-4xl font-semibold m-0">{chronicleHeading} Across {finalSession} Sessions</h2>
         </div>
         <div class="flex items-center gap-4 text-sm">
           <a href="/journal" class="text-[var(--ink)] font-semibold hover:text-[var(--accent)] no-underline">Read Era Chapters →</a>
@@ -368,7 +365,7 @@ const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%
             class="p-5 border-r border-b border-[var(--rule)] bg-[var(--surface-elevated)] hover:bg-[var(--surface)] transition-colors no-underline text-inherit flex items-baseline justify-between gap-4 group"
           >
             <div>
-              <div class="font-mono-coord text-[11px] text-[var(--ink-3)] mb-1">ERA {era.num} · SESSIONS {era.span}</div>
+              <div class="font-mono-coord text-[11px] text-[var(--ink-3)] mb-1">{era.label} · SESSIONS {era.span}</div>
               <div class="font-serif-editorial text-lg font-semibold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">
                 {era.title}
               </div>
@@ -380,3 +377,17 @@ const pct = (n: number) => `${((n / Math.max(1, totalTrack)) * 100).toFixed(1)}%
     </div>
   </section>
 </MonographLayout>
+
+<script>
+  // v1 source-viewer links ("/?file=<path>#L<line>", still emitted by old bookmarks and the
+  // vendored Atlas bundle) land here; Cloudflare redirects cannot match a query string, so send
+  // them to the module explorer instead of showing the home page.
+  const legacyFile = new URLSearchParams(window.location.search).get('file');
+  if (legacyFile) {
+    const line = /^#L(\d+)/.exec(window.location.hash)?.[1];
+    const target = new URL('/explore', window.location.origin);
+    target.searchParams.set('module', legacyFile);
+    if (line && Number(line) > 0) target.searchParams.set('line', String(Number(line)));
+    window.location.replace(target.pathname + target.search);
+  }
+</script>

@@ -1,0 +1,54 @@
+# Weekly dependency and action updates. Security updates are opened as soon as
+# an advisory is published, independent of this schedule (enable "Dependabot
+# security updates" in the repository settings).
+#
+# Updates arrive as pull requests and go through the `verify` job like any
+# other change; nothing here merges or deploys on its own.
+#
+# Notes for reviewers:
+# - `dompurify` is self-hosted for /argon. A PR that bumps it fails the
+#   "self-hosted DOMPurify" CI step until someone runs
+#   `node scripts/build-visualizers.mjs --purify-only` on the PR branch and
+#   commits public/vendor/.
+# - `wrangler` is the deploy CLI; the deploy job installs exactly the version
+#   in package-lock.json.
+# - GitHub Actions are pinned by commit SHA; Dependabot updates the SHA and
+#   the trailing version comment together.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    groups:
+      astro:
+        patterns:
+          - "astro"
+          - "@astrojs/*"
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
+      tailwind:
+        patterns:
+          - "tailwindcss"
+          - "@tailwindcss/*"
+      math:
+        patterns:
+          - "katex"
+          - "rehype-katex"
+          - "remark-math"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns:
+          - "*"

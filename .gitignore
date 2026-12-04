@@ -6,3 +6,21 @@ dist/
 .DS_Store
 __pycache__/
 *.pyc
+
+# Local secrets: never commit. `.env.example` is the only allowed template.
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc
+config.local.json
+
+# scripts/extract-early.py staging tree (removed after every run)
+.extract-staging/
+
+# Local Python virtualenv for requirements-dev.txt (ruff, mypy)
+.venv/

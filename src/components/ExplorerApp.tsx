@@ -4,13 +4,12 @@ import {
   ExternalLink,
   Copy,
   Check,
-  X,
-  ArrowRight,
   GitBranch,
   FileCode2,
   Compass,
   Box,
 } from 'lucide-react';
+import { defaultSourceWindow, parseLineParam, resolveModuleParam, sourceLines } from '../lib/explorer';
 
 interface ModuleEntry {
   m: string;
@@ -36,6 +35,9 @@ interface ModuleEntry {
   syms: string[];
 }
 
+type SortKey = 'decls' | 'inC' | 'loc' | 'name';
+const SORT_KEYS: readonly SortKey[] = ['decls', 'inC', 'loc', 'name'];
+
 interface IndexPayload {
   total: number;
   areas: Record<string, number>;
@@ -48,6 +50,8 @@ const VERDICT_META: Record<ModuleEntry['v'], { label: string; cls: string }> = {
   open_sorry: { label: 'Open Sorry', cls: 'verdict-open' },
   permanent: { label: 'Permanent Gap', cls: 'verdict-perm' },
 };
+
+const INDEX_URL = '/data/modules-index.json';
 
 const LEAN_KW = new Set([
   'theorem', 'lemma', 'def', 'structure', 'inductive', 'class', 'instance', 'axiom',
@@ -221,37 +225,48 @@ export default function ExplorerApp() {
   const [query, setQuery] = useState('');
   const [area, setArea] = useState<string>('ALL');
   const [verdict, setVerdict] = useState<string>('ALL');
-  const [sortBy, setSortBy] = useState<'decls' | 'inC' | 'loc' | 'name'>('decls');
+  const [sortBy, setSortBy] = useState<SortKey>('decls');
   const [limit, setLimit] = useState(80);
   const [selected, setSelected] = useState<ModuleEntry | null>(null);
   const [targetLine, setTargetLine] = useState<number | null>(null);
   const [sourceText, setSourceText] = useState<string | null>(null);
   const [sourceLoading, setSourceLoading] = useState(false);
-  const [sourceWindow, setSourceWindow] = useState<{ start: number; end: number }>({ start: 1, end: 360 });
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [indexAttempt, setIndexAttempt] = useState(0);
+  const [sourceAttempt, setSourceAttempt] = useState(0);
+  // User-driven window changes ("load earlier/next", "expand all"), tagged with the
+  // module/line they were made for so a new selection falls back to the derived default.
+  const [windowOverride, setWindowOverride] = useState<{ key: string; start: number; end: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const chunkCache = useRef<Map<string, Record<string, string>>>(new Map());
+  const sourceScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetch('/data/modules-index.json')
+    let alive = true;
+    setError(null);
+    fetch(INDEX_URL)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
       })
       .then((payload: IndexPayload) => {
+        if (!alive) return;
+        if (!payload || !Array.isArray(payload.modules)) throw new Error('malformed index payload');
         setData(payload);
         // Check URL query ?module=...&line=...
         const sp = new URLSearchParams(window.location.search);
         const qMod = sp.get('module');
         const qLine = sp.get('line');
         if (qMod) {
-          const hit = payload.modules.find(
-            (x) => x.f === qMod || x.m === qMod || x.f.endsWith(qMod)
-          );
+          const { hit, ambiguous } = resolveModuleParam(payload.modules, qMod);
           if (hit) {
             setSelected(hit);
-            if (qLine && /^\d+$/.test(qLine)) setTargetLine(Number(qLine));
+            const line = parseLineParam(qLine);
+            if (line) setTargetLine(line);
             return;
           }
+          // Several modules share that suffix: list the candidates instead of guessing.
+          if (ambiguous) setQuery(qMod);
         }
         // Default initial selection: StonesTheorem or first landmark
         const def =
@@ -260,8 +275,15 @@ export default function ExplorerApp() {
           null;
         setSelected(def);
       })
-      .catch((e) => setError(String(e)));
-  }, []);
+      .catch((e) => {
+        if (!alive) return;
+        console.error(`[explore] failed to load ${INDEX_URL}:`, e);
+        setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [indexAttempt]);
 
   const moduleByName = useMemo(() => {
     const map = new Map<string, ModuleEntry>();
@@ -270,8 +292,10 @@ export default function ExplorerApp() {
     return map;
   }, [data]);
 
-  // Load sharded static Lean 4 source on demand
+  // Load sharded static Lean 4 source on demand. Only successfully parsed shards are
+  // cached; an HTTP or network failure becomes an error state with a retry button.
   useEffect(() => {
+    setSourceError(null);
     if (!selected) {
       setSourceText(null);
       return;
@@ -280,39 +304,39 @@ export default function ExplorerApp() {
     const shard = selected.s;
     const filePath = selected.f;
     const cached = chunkCache.current.get(shard);
-    if (cached && typeof cached[filePath] === 'string') {
-      setSourceText(cached[filePath]);
+    if (cached) {
+      setSourceText(cached[filePath] ?? '-- Source unavailable in static chunk');
       setSourceLoading(false);
       return;
     }
+    const url = `/data/lean-chunks/chunk-${shard}.json`;
     setSourceLoading(true);
     setSourceText(null);
-    fetch(`/data/lean-chunks/chunk-${shard}.json`)
-      .then((r) => (r.ok ? r.json() : {}))
+    fetch(url)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((obj: Record<string, string>) => {
+        if (!obj || typeof obj !== 'object') throw new Error('malformed shard payload');
         chunkCache.current.set(shard, obj);
         if (alive) {
           setSourceText(obj[filePath] ?? '-- Source unavailable in static chunk');
           setSourceLoading(false);
         }
       })
-      .catch(() => {
+      .catch((e) => {
+        console.error(`[explore] failed to load ${url}:`, e);
         if (alive) {
-          setSourceText('-- Failed to load static Lean source chunk.');
+          setSourceText(null);
+          setSourceError(`${url}: ${e instanceof Error ? e.message : String(e)}`);
           setSourceLoading(false);
         }
       });
     return () => {
       alive = false;
     };
-  }, [selected]);
-
-  // Auto-scroll to highlighted line
-  useEffect(() => {
-    if (!sourceText || !targetLine) return;
-    const el = document.getElementById(`lean-line-${targetLine}`);
-    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [sourceText, targetLine]);
+  }, [selected, sourceAttempt]);
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -353,32 +377,50 @@ export default function ExplorerApp() {
     });
   };
 
-  const topAreas = useMemo(() => {
+  // Every area gets a chip (the index has 18); the chip row wraps.
+  const areaChips = useMemo(() => {
     if (!data) return [];
-    return Object.entries(data.areas).slice(0, 10);
+    return Object.entries(data.areas);
   }, [data]);
 
-  const lines = useMemo(() => (sourceText ? sourceText.split('\n') : []), [sourceText]);
+  // Drop one trailing newline so the count matches the extractor's splitlines()-based `loc`.
+  const lines = useMemo(() => sourceLines(sourceText), [sourceText]);
 
-  // Keep large Lean files (e.g. StonesTheorem.lean ~5k LOC) instant (<15ms) via windowed slice
-  useEffect(() => {
-    const total = lines.length;
-    if (total === 0) return;
-    if (targetLine && targetLine > 0) {
-      const start = Math.max(1, targetLine - 140);
-      const end = Math.min(total, targetLine + 220);
-      setSourceWindow({ start, end });
-    } else {
-      setSourceWindow({ start: 1, end: Math.min(total, 360) });
-    }
-  }, [lines.length, targetLine, selected?.f]);
+  // Keep large Lean files (e.g. StonesTheorem.lean ~5k LOC) instant (<15ms) via windowed slice.
+  // The default window is derived during render from (lines, targetLine), so the target row
+  // already exists in the same commit that delivers the source text.
+  const windowKey = `${selected?.f ?? ''}|${lines.length}|${targetLine ?? ''}`;
+  const defaultWindow = useMemo(() => defaultSourceWindow(lines.length, targetLine), [lines.length, targetLine]);
+  const sourceWindow =
+    windowOverride && windowOverride.key === windowKey ? windowOverride : defaultWindow;
+  const setSourceWindow = (
+    next: { start: number; end: number } | ((w: { start: number; end: number }) => { start: number; end: number })
+  ) => {
+    const w = typeof next === 'function' ? next(sourceWindow) : next;
+    setWindowOverride({ key: windowKey, start: w.start, end: w.end });
+  };
 
   const visibleSlice = useMemo(() => {
     if (lines.length === 0) return [];
     const s = Math.max(1, sourceWindow.start);
     const e = Math.min(lines.length, sourceWindow.end);
     return lines.slice(s - 1, e).map((text, offset) => ({ lineNo: s + offset, text }));
-  }, [lines, sourceWindow]);
+  }, [lines, sourceWindow.start, sourceWindow.end]);
+
+  // Auto-scroll to the highlighted line once its row has been rendered. Runs after the
+  // commit that renders the derived window, and only when the source or target changes,
+  // so "load earlier/next" does not yank the view back.
+  useEffect(() => {
+    if (sourceLoading || !sourceText || !targetLine) return;
+    const container = sourceScrollRef.current;
+    const row = document.getElementById(`lean-line-${targetLine}`);
+    if (!container || !row) return;
+    const cRect = container.getBoundingClientRect();
+    const rRect = row.getBoundingClientRect();
+    container.scrollTop += rRect.top - cRect.top - (cRect.height - rRect.height) / 2;
+    // Bring the drawer itself on screen too (no-op for the container once centred).
+    row.scrollIntoView({ block: 'nearest' });
+  }, [sourceText, targetLine, sourceLoading]);
 
   return (
     <div className="space-y-6">
@@ -409,7 +451,7 @@ export default function ExplorerApp() {
           </a>
         </div>
         <div className="font-mono-coord text-[11px] text-[var(--ink-3)]">
-          {data ? `${filtered.length.toLocaleString()} / ${data.total.toLocaleString()} MODULES · 32 STATIC SHARDS` : 'LOADING INDEX…'}
+          {data ? `${filtered.length.toLocaleString()} / ${data.total.toLocaleString()} MODULES · 32 STATIC SHARDS` : error ? 'INDEX UNAVAILABLE' : 'LOADING INDEX…'}
         </div>
       </div>
 
@@ -446,7 +488,10 @@ export default function ExplorerApp() {
           <div className="md:col-span-3">
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={(e) => {
+                const next = SORT_KEYS.find((k) => k === e.target.value);
+                if (next) setSortBy(next);
+              }}
               aria-label="Sort modules"
               className="w-full h-9 px-2.5 bg-[var(--ground)] border border-[var(--rule)] text-xs font-mono-coord text-[var(--ink)] outline-none"
             >
@@ -471,7 +516,7 @@ export default function ExplorerApp() {
           >
             ALL ({data?.total ?? 1367})
           </button>
-          {topAreas.map(([k, count]) => (
+          {areaChips.map(([k, count]) => (
             <button
               key={k}
               type="button"
@@ -489,8 +534,21 @@ export default function ExplorerApp() {
       </div>
 
       {error && (
-        <div className="p-4 border border-[var(--accent)] text-[var(--accent)] font-mono-coord text-xs">
-          Failed to load module index: {error}
+        <div
+          role="alert"
+          className="p-4 border border-[var(--accent)] text-[var(--accent)] font-mono-coord text-xs flex flex-wrap items-center justify-between gap-3"
+        >
+          <span>
+            Could not load the module index ({error}).{' '}
+            <a href={INDEX_URL} className="underline text-[var(--accent)]">Open the JSON</a>
+          </span>
+          <button
+            type="button"
+            onClick={() => setIndexAttempt((n) => n + 1)}
+            className="px-3 py-1 border border-[var(--accent)] bg-[var(--ground)] text-[var(--accent)] cursor-pointer"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -641,9 +699,20 @@ export default function ExplorerApp() {
                   )}
                 </div>
 
-                <div className="max-h-[54vh] overflow-auto font-mono-coord text-xs leading-relaxed">
+                <div ref={sourceScrollRef} className="max-h-[54vh] overflow-auto font-mono-coord text-xs leading-relaxed">
                   {sourceLoading ? (
                     <div className="p-8 text-center text-[var(--ink-3)]">Loading shard chunk-{selected.s}.json…</div>
+                  ) : sourceError ? (
+                    <div role="alert" className="p-8 text-center space-y-3">
+                      <p className="m-0 text-[var(--accent)]">Could not load the Lean source shard ({sourceError}).</p>
+                      <button
+                        type="button"
+                        onClick={() => setSourceAttempt((n) => n + 1)}
+                        className="px-3 py-1 border border-[var(--rule-strong)] bg-[var(--ground)] text-[var(--ink)] cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    </div>
                   ) : (
                     <>
                       {sourceWindow.start > 1 && (

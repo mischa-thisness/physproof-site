@@ -1,11 +1,17 @@
 ---
 import CommandSearch from './CommandSearch.tsx';
+import { getLedger } from '../lib/ledger';
+import { getChapters, getPapers, searchEntries } from '../lib/site-index';
 
 interface Props {
   activeNav?: 'home' | 'papers' | 'journal' | 'live' | 'explore';
 }
 
 const { activeNav = 'home' } = Astro.props;
+
+// Search entries come from the content collections, so new or renamed papers and chapters appear automatically.
+const entries = searchEntries(await getPapers(), await getChapters());
+const moduleCount = getLedger().headline.modules;
 
 const navLinks = [
   { key: 'papers', label: 'Papers', href: '/papers', idx: '01' },
@@ -56,7 +62,7 @@ const navLinks = [
 
     <!-- Utility Controls: Command Search & Theme Toggle -->
     <div class="flex items-center gap-2 shrink-0">
-      <CommandSearch client:idle />
+      <CommandSearch client:idle entries={entries} moduleCount={moduleCount} />
       <button
         id="pp-theme-toggle"
         type="button"

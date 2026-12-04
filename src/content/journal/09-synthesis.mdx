@@ -9,6 +9,7 @@ epigraph: "The spectral clock acquires its whole domain, the 3×3 lattice vault 
 summary: "The final synthesis era: Tegmark & P vs NP papers, Session 914 unconditional Stone correspondence, Codex's Coulomb & grid-circuit proofs, the Four-Key Vault on the 3×3 lattice (s1054–1059), and the Session 1,062 freeze."
 keyMilestone: "Session 914 Stone Correspondence & Sessions 1054–1059 Four-Key Vault (+11,216 net Lean lines)"
 anchorFile: "PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean"
+eraSlug: "era-9-synthesis"
 ---
 
 ## Three Landmarks of the Final Stretch
@@ -18,11 +19,11 @@ Era IX (September–November 2026) represents the highest sustained rigor densit
 ### 1. Refutations That Sharpened the Physics (`s888–904`)
 
 - **Session 888** — [`haar_point_refutes_positivity`](/explore?module=PhysProof/Physics/QFT/Constructive/HaarPointExpectation.lean&line=163) proved that the $SU(2)$ single-plaquette expectation is identically $0$ at inverse coupling $\beta = 0$, immediately followed by [`su2_anchor_zero_at_haar_positive_beyond`](/explore?module=PhysProof/Physics/QFT/Constructive/PlaquettePositivity.lean&line=159) proving strict positivity for all $\beta > 0$.
-- **Session 902–904** — Compiled Max Tegmark’s IPAM interpretability lecture (*The Extractable Fraction*) and formalised $P \subseteq NP$ over Mathlib’s stack Turing machines (*The Polynomial Haystack*), while kernel-refuting two defective spectral-bisection hypotheses at **Session 903** (`FiniteDimSpectral.lean:980, 1062`).
+- **Session 902–904** — Compiled Max Tegmark’s IPAM interpretability lecture (*The Extractable Fraction*) and formalised $P \subseteq NP$ over Mathlib’s stack Turing machines (*The Polynomial Haystack*), while kernel-refuting two defective spectral-bisection hypotheses at **Session 903** (`FiniteDimSpectral.lean:983, 1065`).
 
 ### 2. Session 914: The Unconditional Stone Correspondence
 
-On **2026-10-04 (Session 914)**, using the rebuilt Borel spectral calculus from Era VIII, [`PhysProof.stones_theorem_unconditional`](/explore?module=PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean&line=4848) landed **100% pure-kernel**: every self-adjoint operator on a complex Hilbert space corresponds bijectively to a strongly continuous unitary one-parameter group $U(t) = e^{-itH}$, with exact generator agreement on the full domain.
+On **2026-10-04 (Session 914)**, using the rebuilt Borel spectral calculus from Era VIII, [`PhysProof.stones_theorem_unconditional`](/explore?module=PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean&line=4864) landed **100% pure-kernel**: every self-adjoint operator on a complex Hilbert space corresponds bijectively to a strongly continuous unitary one-parameter group $U(t) = e^{-itH}$, with exact generator agreement on the full domain.
 
 ### 3. Codex’s Analytic Sprint (`s934–935`) & The Four-Key Vault (`s1054–1059`)
 

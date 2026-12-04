@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
+import type { EraLink } from '../lib/site-index';
 
 interface SessionItem {
   n: number;
@@ -9,20 +10,47 @@ interface SessionItem {
   era: string;
 }
 
-export default function ChronicleIndex() {
+const TIMELINE_URL = '/data/timeline-1062.json';
+
+interface Props {
+  /** Journal chapters with an eraSlug (built from the collection in journal/index.astro). */
+  eras: EraLink[];
+}
+
+export default function ChronicleIndex({ eras }: Props) {
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [query, setQuery] = useState('');
   const [era, setEra] = useState('ALL');
   const [limit, setLimit] = useState(40);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
-    fetch('/data/timeline-1062.json')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.sessions) setSessions([...d.sessions].reverse());
+    let alive = true;
+    setLoadState('loading');
+    setLoadError(null);
+    fetch(TIMELINE_URL)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
       })
-      .catch(() => {});
-  }, []);
+      .then((d) => {
+        if (!Array.isArray(d?.sessions)) throw new Error('malformed timeline payload');
+        if (!alive) return;
+        setSessions([...d.sessions].reverse());
+        setLoadState('ready');
+      })
+      .catch((e) => {
+        console.error(`[journal] failed to load ${TIMELINE_URL}:`, e);
+        if (!alive) return;
+        setLoadError(e instanceof Error ? e.message : String(e));
+        setLoadState('error');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [loadAttempt]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -57,15 +85,11 @@ export default function ChronicleIndex() {
             className="w-full h-9 px-2.5 bg-[var(--ground)] border border-[var(--rule)] text-xs font-mono-coord text-[var(--ink)] outline-none"
           >
             <option value="ALL">All Eras ({sessions.length} logged sessions)</option>
-            <option value="era-1-genesis">Era I · 001–100</option>
-            <option value="era-2-overreach">Era II · 101–200</option>
-            <option value="era-3-roadmap">Era III · 201–300</option>
-            <option value="era-4-operators">Era IV · 301–400</option>
-            <option value="era-5-honest-count">Era V · 401–500</option>
-            <option value="era-6-walls">Era VI · 501–600</option>
-            <option value="era-7-lucidity">Era VII · 601–700</option>
-            <option value="era-8-in-house">Era VIII · 701–800</option>
-            <option value="era-9-synthesis">Era IX · 801–1062</option>
+            {eras.map((e) => (
+              <option key={e.eraSlug} value={e.eraSlug}>
+                Era {e.numeral} · {e.sessions}
+              </option>
+            ))}
           </select>
         </div>
       </div>
@@ -81,7 +105,27 @@ export default function ChronicleIndex() {
             <div className="md:col-span-6 text-xs text-[var(--ink-2)] leading-relaxed">{s.s}</div>
           </div>
         ))}
-        {filtered.length === 0 && (
+        {loadState === 'loading' && (
+          <div className="p-8 text-center font-mono-coord text-xs text-[var(--ink-3)]">
+            Loading archived session logs…
+          </div>
+        )}
+        {loadState === 'error' && (
+          <div role="alert" className="p-8 text-center font-mono-coord text-xs space-y-3">
+            <p className="m-0 text-[var(--accent)]">
+              Could not load the session archive ({loadError}).{' '}
+              <a href={TIMELINE_URL} className="underline text-[var(--accent)]">Open the JSON</a>
+            </p>
+            <button
+              type="button"
+              onClick={() => setLoadAttempt((n) => n + 1)}
+              className="px-3 py-1 border border-[var(--rule-strong)] bg-[var(--ground)] text-[var(--ink)] cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+        {loadState === 'ready' && filtered.length === 0 && (
           <div className="p-8 text-center font-mono-coord text-xs text-[var(--ink-3)]">
             No archived sessions match “{query}”.
           </div>

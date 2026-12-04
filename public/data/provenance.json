@@ -1,0 +1,34 @@
+{
+  "extractor": "scripts/extract-early.py",
+  "extractor_version": "3",
+  "extractor_sha256": "76b93eedba3be52f1199d4e6d6b3f3fbdbe39dc43e168ce6f2cf55e01c92f362",
+  "generated_at": "2026-12-03T05:20:24Z",
+  "corpus": {
+    "name": "PhysProof-early",
+    "head_commit": "d264f5f9a54ee4825f491e37514122fc6632d1b3",
+    "head_date": "2026-11-30T11:17:23-08:00",
+    "inputs_commit": "d720cf6f90218d06dd851ed525b3e5f68ebf3c0a",
+    "inputs_date": "2026-11-19T12:03:09-07:00",
+    "inputs_dirty": false,
+    "snapshot_date": "2026-11-19",
+    "lean_toolchain": "leanprover/lean4:v4.36.0-rc2"
+  },
+  "atlas_source": "committed public/api/atlas, hash 3492959e0c59",
+  "state_source": "committed public/api/state",
+  "inputs": {
+    ".audit-db": "95b841df6fa448e69b9f3941633e5c22218b7aeb200b1850d8f10ebb6c95df35",
+    ".axiom-closure-census.json": "94d40f4961848f8214e7002def3ca2d6a3791b0d60b0843dc80d084a9ce49025",
+    ".growth-history.json": "7dd3146192cf505a89c9fe6e1ef4cf0cc8aeacb0bf0d7a1f74eed95dc5a2929e",
+    ".module-import-graph.json": "20ef8505d04671a214ec77846fd2ebde5cac06eab9e78ca268d1f9f56871e483",
+    ".paper-manifests.json": "4e7358b4722ec82fca22c295bef92b43316e842c8a59bef1d38472c07f97836f",
+    ".proof-kind-summary.json": "9f65783ea14a4c99501071c0f533c9c5a8a69199a704d3dbc308c04fee35a40f",
+    ".session-continuity.json": "27bfe85c5689cb8059523b3ffb3371a667771ac462f936bba42f0fa5e69bee00",
+    ".sorry-db": "6b77c360b6f0da4cd5bae8e952ce7fed453e305fcc8ca5b2cce3fe294c84cd04",
+    "JOURNAL/session-*.md": "3a1b47c52d07c32495fa3979e0ed9df2eed2de1a6080d8f181df72cf29e34f19",
+    "Papers/**": "9747f77d8b1136f2e6d4cbb2493ace932b9e7f0e41df885883ede3eb46ca28f6",
+    "PhysProof/**/*.lean": "d4ac6cab2164ee1e20f99d465e25d27d8ffe8a25fa76261c803c83a89af11dd8",
+    "dashboard/src/data/unified-validation.json": "a263eb15bf05152d7c5b6f9eb1eda60bb22e466967bbb09b053d48748053eaf5",
+    "data/experiment-benchmark.json": "40ddb6c92e09ff514510333130c37f9579bd51c5725e6b20bf4b13b25df80fd6",
+    "data/progress-evidence.json": "fd4280f5fcde61bafa775dc599f0779645d39608e34957b7af6d8606e8da9454"
+  }
+}

@@ -39,6 +39,7 @@
     "total_experiments": 376,
     "pass_count": 368,
     "fail_count": 7,
+    "unscored_count": 1,
     "pass_rate_pct": 97.9,
     "unique_labs": 205,
     "year_span": "1929–2026",
@@ -147,7 +148,7 @@
       "declaration": {
         "name": "PhysProof.stones_theorem_unconditional",
         "file": "PhysProof/Analysis/UnboundedOperator/StonesTheorem.lean",
-        "line": 4848
+        "line": 4864
       },
       "summary": "Self-adjoint operators correspond bijectively to strongly continuous unitary groups, with exact generator agreement.",
       "assumption_categories": {},
@@ -196,7 +197,7 @@
       "declaration": {
         "name": "PhysProof.yang_mills_existence_and_mass_gap_unconditional",
         "file": "PhysProof/Targets/YangMillsMassGap.lean",
-        "line": 535
+        "line": 557
       },
       "summary": "The formal target packages a nontrivial Wightman theory, positive mass gap, and classical-limit relation.",
       "assumption_categories": {
@@ -211,7 +212,7 @@
       "declaration": {
         "name": "PhysProof.freeScalarField_isWightman",
         "file": "PhysProof/Physics/QFT/FreeField/ScalarField.lean",
-        "line": 1599
+        "line": 1780
       },
       "summary": "The constructed free-field package satisfies the formal Wightman interface under its explicit project axioms.",
       "assumption_categories": {
@@ -279,7 +280,7 @@
       "witness": {
         "name": "PhysProof.bisectLimit_is_eigenvalue_hypothesis_yields_false",
         "file": "PhysProof/Foundations/ComputableAnalysis/FiniteDimSpectral.lean",
-        "line": 980
+        "line": 983
       },
       "retired_target": "bisectLimit_is_eigenvalue_axiom",
       "lesson": "A rational symmetric 3×3 countermodel makes the algorithm converge to −1, which is not an eigenvalue. The repaired theorem retains unreduced tridiagonality.",
@@ -287,12 +288,12 @@
         {
           "name": "PhysProof.bisectNth_converges_to_ith_hypothesis_yields_false",
           "file": "PhysProof/Foundations/ComputableAnalysis/FiniteDimSpectral.lean",
-          "line": 987
+          "line": 990
         },
         {
           "name": "PhysProof.sturmCounterexample_not_unreducedTridiagonal",
           "file": "PhysProof/Foundations/ComputableAnalysis/FiniteDimSpectral.lean",
-          "line": 1040
+          "line": 1043
         }
       ],
       "limits": "This refutes the original unguarded algorithm claim. It does not show that spectra of general rational Hermitian matrices cannot be computed by another method."
@@ -305,7 +306,7 @@
       "witness": {
         "name": "PhysProof.hminors_forall_threshold_unsatisfiable",
         "file": "PhysProof/Foundations/ComputableAnalysis/FiniteDimSpectral.lean",
-        "line": 1062
+        "line": 1065
       },
       "retired_target": "Require every leading minor to be nonzero at every rational threshold",
       "lesson": "For a positive-dimensional rational Hermitian matrix, the first leading minor vanishes at its own diagonal entry. This attempted repair would have made the theorem vacuous.",

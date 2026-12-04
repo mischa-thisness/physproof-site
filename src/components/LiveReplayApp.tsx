@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Pause, RotateCcw, SkipForward, ArrowRight } from 'lucide-react';
+import type { EraLink } from '../lib/site-index';
+import { interpolateMetrics, type CurvePoint } from '../lib/live-replay';
 
 interface EraDef {
   lo: number;
@@ -15,14 +17,6 @@ interface Milestone {
   note: string;
 }
 
-interface CurvePoint {
-  n: number;
-  done: number;
-  open: number;
-  nodes: number;
-  ts: number | null;
-  commit: string;
-}
 
 interface SessionItem {
   n: number;
@@ -49,51 +43,69 @@ interface TimelineData {
   events: FeedEvent[];
 }
 
-const ERA_JOURNAL_SLUG: Record<string, string> = {
-  'era-1-genesis': '01-genesis',
-  'era-2-overreach': '02-overreach',
-  'era-3-roadmap': '03-roadmap',
-  'era-4-operators': '04-operators',
-  'era-5-honest-count': '05-honest-count',
-  'era-6-walls': '06-walls',
-  'era-7-lucidity': '07-lucidity',
-  'era-8-in-house': '08-in-house',
-  'era-9-synthesis': '09-synthesis',
-};
+interface Props {
+  /** Journal chapters with an eraSlug (built from the collection in live.astro). */
+  eras: EraLink[];
+}
 
 const SPEEDS = [1, 4, 12, 30] as const;
+const TIMELINE_URL = '/data/timeline-1062.json';
 
-export default function LiveReplayApp() {
+// Chart geometry (SVG viewBox units; module constants, so hooks need not list them)
+const W = 960;
+const H = 230;
+const PAD = { t: 18, r: 20, b: 26, l: 46 };
+const plotW = W - PAD.l - PAD.r;
+const plotH = H - PAD.t - PAD.b;
+
+export default function LiveReplayApp({ eras }: Props) {
   const [data, setData] = useState<TimelineData | null>(null);
   const [session, setSession] = useState<number>(1062);
   const [playing, setPlaying] = useState<boolean>(false);
   const [speed, setSpeed] = useState<number>(12);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const svgRef = useRef<SVGSVGElement>(null);
 
   useEffect(() => {
-    fetch('/data/timeline-1062.json')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: TimelineData | null) => {
-        if (d) setData(d);
+    let alive = true;
+    setLoadError(null);
+    fetch(TIMELINE_URL)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
       })
-      .catch(() => {});
-  }, []);
+      .then((d: TimelineData) => {
+        if (!d || !Array.isArray(d.curve) || !Array.isArray(d.sessions)) {
+          throw new Error('malformed timeline payload');
+        }
+        if (alive) setData(d);
+      })
+      .catch((e) => {
+        console.error(`[live] failed to load ${TIMELINE_URL}:`, e);
+        if (alive) setLoadError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [loadAttempt]);
 
   useEffect(() => {
     if (!playing || !data) return;
     const ms = Math.max(25, Math.round(600 / speed));
+    const step = speed >= 30 ? 4 : speed >= 12 ? 2 : 1;
     const timer = window.setInterval(() => {
-      setSession((prev) => {
-        if (prev >= data.maxSession) {
-          setPlaying(false);
-          return data.maxSession;
-        }
-        const step = speed >= 30 ? 4 : speed >= 12 ? 2 : 1;
-        return Math.min(data.maxSession, prev + step);
-      });
+      setSession((prev) => Math.min(data.maxSession, prev + step));
     }, ms);
     return () => window.clearInterval(timer);
   }, [playing, speed, data]);
+
+  // Stop at the end of the archive (kept out of the setSession updater, which must be pure).
+  useEffect(() => {
+    if (playing && data && session >= data.maxSession) setPlaying(false);
+  }, [playing, data, session]);
+
+  const eraChapter = useMemo(() => new Map(eras.map((e) => [e.eraSlug, e.journalSlug])), [eras]);
 
   const currentEra = useMemo(() => {
     if (!data) return null;
@@ -109,30 +121,12 @@ export default function LiveReplayApp() {
     return best;
   }, [data, session]);
 
-  // Interpolate metrics along the 90-point growth curve
-  const metrics = useMemo(() => {
-    if (!data || data.curve.length === 0) {
-      return { done: 650, open: 8, nodes: 1367, commit: '40c2b8c9' };
-    }
-    const pts = data.curve;
-    if (session <= pts[0].n) return pts[0];
-    if (session >= pts[pts.length - 1].n) return pts[pts.length - 1];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      if (session >= a.n && session <= b.n) {
-        const span = Math.max(1, b.n - a.n);
-        const t = (session - a.n) / span;
-        return {
-          done: Math.round(a.done + (b.done - a.done) * t),
-          open: Math.round(a.open + (b.open - a.open) * t),
-          nodes: Math.round(a.nodes + (b.nodes - a.nodes) * t),
-          commit: t < 0.5 ? a.commit : b.commit,
-        };
-      }
-    }
-    return pts[pts.length - 1];
-  }, [data, session]);
+  // Interpolate metrics between the sampled commits, which the extractor places on sessions by
+  // commit date (several can share a session; the latest one at or before the playhead wins).
+  const metrics = useMemo(() => interpolateMetrics(data?.curve ?? [], session), [data, session]);
+
+  // Session of the last sampled commit; readouts past it hold that checkpoint's values.
+  const lastSampled = data && data.curve.length ? data.curve[data.curve.length - 1].n : 0;
 
   // Surrounding logged sessions up to current playhead
   const visibleSessions = useMemo(() => {
@@ -140,13 +134,6 @@ export default function LiveReplayApp() {
     const upTo = data.sessions.filter((s) => s.n <= session);
     return upTo.slice(-14).reverse();
   }, [data, session]);
-
-  // Chart geometry
-  const W = 960;
-  const H = 230;
-  const PAD = { t: 18, r: 20, b: 26, l: 46 };
-  const plotW = W - PAD.l - PAD.r;
-  const plotH = H - PAD.t - PAD.b;
 
   const chartPaths = useMemo(() => {
     if (!data || data.curve.length < 2) return null;
@@ -196,6 +183,24 @@ export default function LiveReplayApp() {
     setSession(next.n);
   };
 
+  if (!data && loadError) {
+    return (
+      <div role="alert" className="border border-[var(--accent)] p-12 text-center font-mono-coord text-xs space-y-3">
+        <p className="m-0 text-[var(--accent)]">
+          Could not load the static playback archive ({loadError}).{' '}
+          <a href={TIMELINE_URL} className="underline text-[var(--accent)]">Open the JSON</a>
+        </p>
+        <button
+          type="button"
+          onClick={() => setLoadAttempt((n) => n + 1)}
+          className="px-3 py-1 border border-[var(--rule-strong)] bg-[var(--ground)] text-[var(--ink)] cursor-pointer"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   if (!data) {
     return (
       <div className="border border-[var(--rule)] p-12 text-center font-mono-coord text-xs text-[var(--ink-3)]">
@@ -240,6 +245,11 @@ export default function LiveReplayApp() {
           <div className="font-mono-coord text-lg font-bold text-[var(--ink-2)] mt-2">
             {metrics.commit || 'snapshot'}
           </div>
+          {lastSampled > 0 && session > lastSampled && (
+            <div className="font-mono-coord text-[10px] text-[var(--ink-3)] mt-1">
+              last sampled commit (s{lastSampled})
+            </div>
+          )}
         </div>
       </div>
 
@@ -340,7 +350,9 @@ export default function LiveReplayApp() {
         {chartPaths && (
           <div className="border-t border-[var(--rule)] pt-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 font-mono-coord text-[10px] text-[var(--ink-3)]">
-              <span>CLICK CHART TO SCRUB · 90 COMMIT CHECKPOINTS INTERPOLATED ACROSS SESSIONS 1–1,062</span>
+              <span>
+                {`CLICK CHART TO SCRUB · ${data.curve.length} COMMIT CHECKPOINTS PLACED BY DATE ON SESSIONS ${data.curve[0].n}–${lastSampled}`}
+              </span>
               <div className="flex items-center gap-4">
                 <span className="flex items-center gap-1.5"><i className="inline-block w-3 h-0.5 bg-[var(--emerald)]"></i>Closed Proofs</span>
                 <span className="flex items-center gap-1.5"><i className="inline-block w-3 h-0.5 bg-[var(--cobalt)]"></i>Graph Nodes</span>
@@ -432,7 +444,7 @@ export default function LiveReplayApp() {
             <p className="font-serif-editorial text-lg text-[var(--ink)] m-0">{activeMilestone.note}</p>
           </div>
           <a
-            href={`/journal/${ERA_JOURNAL_SLUG[currentEra.slug] || '01-genesis'}`}
+            href={eraChapter.has(currentEra.slug) ? `/journal/${eraChapter.get(currentEra.slug)}` : '/journal'}
             className="shrink-0 px-4 py-2 border border-[var(--ink)] text-xs font-mono-coord uppercase tracking-wider text-[var(--ink)] hover:bg-[var(--ink)] hover:text-[var(--ground)] no-underline flex items-center gap-2 transition-colors"
           >
             <span>Read Era Chapter</span>

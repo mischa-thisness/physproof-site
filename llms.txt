@@ -1,4 +1,4 @@
-# PhysProof Monograph & Exhibition (`physproof-site` v2.0.0)
+# PhysProof Monograph & Exhibition (`physproof-site` v2.1.0)
 
 > Swiss Architectural Monograph & static exhibition of the archived `PhysProof-early` Lean 4 corpus (Sessions 001–1,062: 1,367 Lean 4 modules, 79,627 scanned declarations at 99.22% purity, 650 closed targets, 376 empirical benchmarks, 42,334-node 2D Proof Atlas, and 3D Argon WebGL2 cosmos), paired with a zero-dependency AI-native Read/Write MCP, REST API v1, OpenAPI 3.1, and SSE control plane.
 
@@ -35,8 +35,8 @@
 
 ## Quick AI Agent Connection (Local Read & Write MCP)
 
-- **Stdio MCP (zero-dependency Python 3.9+ stdlib):** `python3 mcp/physproof_site_mcp.py`
-- **Streamable HTTP MCP:** `python3 mcp/physproof_site_mcp.py --http --port 18436` -> `http://127.0.0.1:18436/mcp`
+- **Stdio MCP (zero-dependency Python 3.9+ stdlib):** `npm run mcp`, or `python3 mcp/physproof_site_mcp.py` (`python` / `py -3` on Windows)
+- **Streamable HTTP MCP:** `npm run mcp:http` (`mcp/physproof_site_mcp.py --http --port 18436`) -> `http://127.0.0.1:18436/mcp`
 - **Agent Discovery Manifest:** `http://127.0.0.1:18436/.well-known/agent.json`
 - **OpenAPI 3.1 Schema:** `http://127.0.0.1:18436/openapi.json`
 - **Live SSE Event Stream:** `http://127.0.0.1:18436/api/v1/events`
@@ -49,10 +49,10 @@
 - `site_read_lean_module` (read-only): Read full or line-sliced Lean 4 module source & import/audit metadata from `public/data/lean-chunks/*.json`
 - `site_list_content` (read-only): List all Flagship Papers, Era Journal chapters, Legacy Archive papers, and Astro routes
 - `site_read_content` (read-only): Read parsed YAML frontmatter, MDX body, headings, and Lean links of any paper or era chapter
-- `site_write_paper` (write): Create or update a Flagship MDX paper in `src/content/papers/` with Zod-matching validation, KaTeX check, path sandbox, and `dry_run` preview
-- `site_write_journal_chapter` (write): Create or update an Era Journal MDX chapter in `src/content/journal/` with schema validation and `dry_run` preview
+- `site_write_paper` (write): Create or update a Flagship MDX paper in `src/content/papers/` with Zod-matching validation, KaTeX check, MDX code filter, path sandbox, and `dry_run` preview (updates need `overwrite: true`)
+- `site_write_journal_chapter` (write): Create or update an Era Journal MDX chapter in `src/content/journal/` with schema validation, MDX code filter, and `dry_run` preview (updates need `overwrite: true`)
 - `site_validate_content` (read-only): Audit all MDX schemas, internal & Lean anchor links, line bounds, KaTeX delimiter balance, and all 32+ JSON data shards
-- `site_build` (write/action): Execute `npm run build` (or `extract` / `visualizers` / `all`) with structured exit code and log output
+- `site_build` (write/action): Execute `npm run build` (or `extract` / `visualizers` / `all`) with structured exit code and log output; requires `confirm: true`
 
 ## MCP Resources (4) & Prompts (3)
 
@@ -65,4 +65,4 @@
 - [mcp/README.md](mcp/README.md): Client setup (Claude, Cursor, Antigravity, Codex, VS Code), REST/SSE API, and security model
 - [skills/physproof-site/SKILL.md](skills/physproof-site/SKILL.md): Portable cross-agent skill instructions
 - [AGENTS.md](AGENTS.md): Workspace orientation for autonomous coding agents
-- [SECURITY.md](SECURITY.md): Threat model, loopback/Origin CSRF guardrails, and vulnerability reporting
+- [SECURITY.md](SECURITY.md): Threat model, loopback, mandatory token, Host and Origin guardrails, and vulnerability reporting
