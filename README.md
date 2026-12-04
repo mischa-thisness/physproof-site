@@ -294,6 +294,7 @@ PHYSPROOF_EARLY_DIR=../PhysProof-early node scripts/build-visualizers.mjs
 - [llms.txt](llms.txt) & [public/llms.txt](public/llms.txt) — Machine-readable discovery indices for coding agents and web LLMs.
 - [AGENTS.md](AGENTS.md) — Concise workspace reference for autonomous coding agents.
 - [skills/physproof-site/SKILL.md](skills/physproof-site/SKILL.md) — Drop-in portable AI agent skill.
+- [CHANGELOG.md](CHANGELOG.md) — Release history and notable changes.
 - [SECURITY.md](SECURITY.md) — Security policy, trust boundaries, and vulnerability reporting.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Honest-Count editorial standards and contribution checklist.
 - [LICENSE](LICENSE) — MIT License.
